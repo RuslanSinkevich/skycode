@@ -35,3 +35,7 @@
 - Автор в Telegram: [t.me/ruslansinkevich](https://t.me/ruslansinkevich)
 
 Лицензия Apache 2.0. В основе — открытые агенты Cline, Kilo Code и Continue (Apache 2.0).
+
+## In English
+
+Skycode AI is a coding agent for VS Code built for smaller models: Qwen and similar ones with a context of about 100k tokens, served through any OpenAI-compatible gateway. It searches and edits code, runs commands and highlights its edits in the editor so you can accept or reject them. It also has tabs with a message queue, long-term memory, charts and Mermaid diagrams in the chat, and offline voice input. The interface is available in English and Russian; the docs are Russian first, and an English overview is in [README.en.md](https://github.com/RuslanSinkevich/skycode/blob/main/README.en.md).
