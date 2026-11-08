@@ -47,7 +47,7 @@ const RulesToggleList = ({
 							isMultiStep={multiStep}
 							key={rulePath}
 							onEditWorkflow={multiStep ? onEditWorkflow : undefined}
-							onRunWorkflow={multiStep ? onRunWorkflow : undefined}
+							onRunWorkflow={ruleType === "workflow" ? onRunWorkflow : undefined}
 							rulePath={rulePath}
 							ruleType={ruleType}
 							toggleRule={toggleRule}

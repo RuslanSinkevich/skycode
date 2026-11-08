@@ -1,5 +1,6 @@
 import { Int64Request } from "@shared/proto/skycode/common"
 import { ResendFromMessageRequest } from "@shared/proto/skycode/task"
+import { CheckIcon, CopyIcon } from "lucide-react"
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import DynamicTextArea from "react-textarea-autosize"
 import Thumbnails from "@/components/common/Thumbnails"
@@ -68,8 +69,26 @@ const UserMessage: React.FC<UserMessageProps> = ({ text, images, files, messageT
 		}
 	}
 
+	// [SKYCODE] Копирование кнопкой: правый клик в webview сбрасывает выделение, Ctrl+C не всем удобен.
+	const [copied, setCopied] = useState(false)
+	const handleCopy = (e: React.MouseEvent) => {
+		e.stopPropagation()
+		const value = isEditing ? editedText : text || ""
+		if (!value) {
+			return
+		}
+		navigator.clipboard
+			.writeText(value)
+			.then(() => {
+				setCopied(true)
+				setTimeout(() => setCopied(false), 1500)
+			})
+			.catch((err) => console.error("Copy failed", err))
+	}
+
 	const handleClick = () => {
-		if (!isEditing) {
+		// [SKYCODE] Выделил кусок мышью — значит копирует, а не правит: правку не открываем.
+		if (!isEditing && !hasTextSelection()) {
 			setIsEditing(true)
 		}
 	}
@@ -106,7 +125,7 @@ const UserMessage: React.FC<UserMessageProps> = ({ text, images, files, messageT
 				opacity: isPending ? 0.6 : 1,
 			}}>
 			{/* Delete/Retry buttons on hover */}
-			{isHovered && !isEditing && messageTs && (
+			{isHovered && !isEditing && (
 				<div
 					style={{
 						position: "absolute",
@@ -116,10 +135,19 @@ const UserMessage: React.FC<UserMessageProps> = ({ text, images, files, messageT
 						gap: "4px",
 						zIndex: 10,
 					}}>
-					{/* allow-any-unicode-next-line */}
-					<ActionButton icon="↻" onClick={handleRetry} title={t("chat.retryRevertAndResend")} />
-					{/* allow-any-unicode-next-line */}
-					<ActionButton icon="🗑" onClick={handleDelete} title={t("chat.deleteRevertFromMessage")} />
+					<ActionButton
+						icon={copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+						onClick={handleCopy}
+						title={copied ? t("chat.copied") : t("chat.copyMessage")}
+					/>
+					{messageTs && (
+						<>
+							{/* allow-any-unicode-next-line */}
+							<ActionButton icon="↻" onClick={handleRetry} title={t("chat.retryRevertAndResend")} />
+							{/* allow-any-unicode-next-line */}
+							<ActionButton icon="🗑" onClick={handleDelete} title={t("chat.deleteRevertFromMessage")} />
+						</>
+					)}
 				</div>
 			)}
 			{isEditing ? (
@@ -150,7 +178,33 @@ const UserMessage: React.FC<UserMessageProps> = ({ text, images, files, messageT
 					/>
 					{/* Always-visible action row during edit so the user doesn't have
 					    to blur the textarea (which exited edit mode) to find buttons. */}
-					<div style={{ display: "flex", gap: "8px", marginTop: "8px", justifyContent: "flex-end" }}>
+					<div
+						style={{
+							display: "flex",
+							gap: "8px",
+							marginTop: "8px",
+							justifyContent: "flex-end",
+							alignItems: "center",
+						}}>
+						<button
+							onClick={handleCopy}
+							onMouseDown={(e) => e.preventDefault()}
+							style={{
+								marginRight: "auto",
+								display: "flex",
+								alignItems: "center",
+								gap: "4px",
+								background: "none",
+								color: "var(--vscode-descriptionForeground)",
+								border: "none",
+								padding: "4px 4px",
+								fontSize: "9px",
+								cursor: "pointer",
+							}}
+							title={t("chat.copyMessage")}>
+							{copied ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
+							{copied ? t("chat.copied") : t("chat.copy")}
+						</button>
 						<button
 							onClick={(e) => {
 								e.stopPropagation()
@@ -203,9 +257,12 @@ const UserMessage: React.FC<UserMessageProps> = ({ text, images, files, messageT
 	)
 }
 
+/** Есть ли сейчас выделенный текст на странице (после протягивания мышью клик тоже срабатывает). */
+export const hasTextSelection = (): boolean => (window.getSelection()?.toString().length ?? 0) > 0
+
 // Action button for Delete/Retry
 interface ActionButtonProps {
-	icon: string
+	icon: React.ReactNode
 	onClick: (e: React.MouseEvent) => void
 	title: string
 }
@@ -225,6 +282,8 @@ const ActionButton: React.FC<ActionButtonProps> = ({ icon, onClick, title }) => 
 				color: "var(--vscode-button-secondaryForeground)",
 				border: "none",
 				padding: "2px 6px",
+				display: "flex",
+				alignItems: "center",
 				borderRadius: "3px",
 				fontSize: "12px",
 				cursor: "pointer",

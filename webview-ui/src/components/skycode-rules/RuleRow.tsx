@@ -1,6 +1,6 @@
 import { DeleteSkillRequest, RuleFileRequest } from "@shared/proto/index.skycode"
 import { StringRequest } from "@shared/proto/skycode/common"
-import { InfoIcon, PenIcon, PlayIcon, Trash2Icon, ZapIcon } from "lucide-react"
+import { FileTextIcon, InfoIcon, ListOrderedIcon, PenIcon, PlayIcon, Trash2Icon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -57,7 +57,10 @@ const RuleRow: React.FC<{
 	const displayName = getDisplayNameFromPath(rulePath)
 	const skillDisplayName = getSkillDisplayNameFromSkillMdPath(rulePath)
 
-	const finalDisplayName = ruleType === "skill" ? skillDisplayName : displayName
+	// [SKYCODE] Сценарий показываем по имени команды (без расширения) и с подписью вида
+	const isScenario = ruleType === "workflow"
+	const finalDisplayName =
+		ruleType === "skill" ? skillDisplayName : isScenario ? displayName.replace(/\.(md|txt|yaml|yml)$/i, "") : displayName
 
 	const getRuleTypeIcon = () => {
 		switch (ruleType) {
@@ -146,16 +149,25 @@ const RuleRow: React.FC<{
 			<div className="flex items-center px-2 py-4 rounded bg-text-block-background max-h-4">
 			<span className="flex-1 overflow-hidden break-all whitespace-normal flex items-center mr-1" title={rulePath}>
 				{isMultiStep ? (
-					<ZapIcon className="mr-1.5 shrink-0 text-yellow-400" size={14} />
+					<ListOrderedIcon className="mr-1.5 shrink-0 opacity-70" size={14} />
+				) : isScenario ? (
+					<FileTextIcon className="mr-1.5 shrink-0 opacity-70" size={14} />
 				) : (
 					getRuleTypeIcon() && <span className="mr-1.5">{getRuleTypeIcon()}</span>
 				)}
-				<span className="flex flex-col min-w-0">
-					<span className="ph-no-capture">{isMultiStep && multiStepName ? multiStepName : finalDisplayName}</span>
-					{isMultiStep && stepCount !== undefined && (
-						<span className="text-xs opacity-50">{t("workflow.steps_count", { count: stepCount })}</span>
-					)}
+				<span className="ph-no-capture min-w-0">
+					{isScenario && "/"}
+					{isMultiStep && multiStepName ? multiStepName : finalDisplayName}
 				</span>
+				{isScenario && (
+					<span className="ml-1.5 shrink-0 text-xs text-description">
+						{isMultiStep
+							? stepCount !== undefined
+								? t("workflow.steps_count", { count: stepCount })
+								: t("workflow.kindSteps")
+							: t("workflow.kindText")}
+					</span>
+				)}
 				{ruleType === "agents" && (
 					<Tooltip>
 						<TooltipTrigger asChild className="cursor-help">
@@ -193,7 +205,8 @@ const RuleRow: React.FC<{
 							<PenIcon />
 						</Button>
 					)}
-					{isMultiStep && onRunWorkflow && (
+					{/* [SKYCODE] Выключенный сценарий не запустить: расширение его не найдёт */}
+					{onRunWorkflow && enabled && (
 						<Button
 							aria-label={t("workflow.runWorkflow")}
 							onClick={() => onRunWorkflow(rulePath)}

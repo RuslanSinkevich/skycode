@@ -12,6 +12,8 @@ interface NewRuleRowProps {
 	ruleType?: string
 	existingHooks?: string[]
 	workspaceName?: string
+	/** [SKYCODE] Вызывается с путём созданного файла (для пошагового сценария — открыть редактор шагов). */
+	onCreated?: (filePath: string) => void
 }
 
 const HOOK_TYPES = [
@@ -25,12 +27,14 @@ const HOOK_TYPES = [
 	{ name: "PreCompact", description: "Executes before conversation compaction" },
 ]
 
-const NewRuleRow: React.FC<NewRuleRowProps> = ({ isGlobal, ruleType, existingHooks = [], workspaceName }) => {
+const NewRuleRow: React.FC<NewRuleRowProps> = ({ isGlobal, ruleType, existingHooks = [], workspaceName, onCreated }) => {
 	const { t } = useI18n()
 	const [isExpanded, setIsExpanded] = useState(false)
 	const [filename, setFilename] = useState("")
 	const inputRef = useRef<HTMLInputElement>(null)
 	const [error, setError] = useState<string | null>(null)
+	// [SKYCODE] Вид нового сценария: пошаговый (.yaml, визуальный редактор) или текстовая инструкция (.md)
+	const [scenarioKind, setScenarioKind] = useState<"steps" | "text">("steps")
 
 	const componentRef = useRef<HTMLDivElement>(null)
 
@@ -116,24 +120,27 @@ const NewRuleRow: React.FC<NewRuleRowProps> = ({ isGlobal, ruleType, existingHoo
 				return
 			}
 
-			// Multi-step workflow: force .yaml extension, strip any user-provided extension
-			if (ruleType === "multi-step-workflow") {
+			// [SKYCODE] Сценарий: имя без расширения — оно же команда «/имя»; расширение задаёт выбранный вид
+			if (ruleType === "scenario") {
 				const sanitized = trimmedFilename.replace(/\.(yaml|yml|md|txt)$/i, "")
 				if (!/^[\p{L}\p{N}_-]+$/u.test(sanitized)) {
 					setError(t("workflow.validationError"))
 					return
 				}
-				const finalFilename = `${sanitized}.yaml`
+				const finalFilename = `${sanitized}.${scenarioKind === "steps" ? "yaml" : "md"}`
 				try {
-					await FileServiceClient.createRuleFile(
+					const created = await FileServiceClient.createRuleFile(
 						RuleFileRequest.create({
 							isGlobal,
 							filename: finalFilename,
 							type: "workflow",
 						}),
 					)
+					if (created.filePath) {
+						onCreated?.(created.filePath)
+					}
 				} catch (err) {
-					console.error("Error creating multi-step workflow:", err)
+					console.error("Error creating scenario:", err)
 				}
 				setFilename("")
 				setError(null)
@@ -246,14 +253,14 @@ const NewRuleRow: React.FC<NewRuleRowProps> = ({ isGlobal, ruleType, existingHoo
 							onChange={(e) => setFilename(e.target.value)}
 							placeholder={
 								isExpanded
-									? ruleType === "multi-step-workflow"
-										? "deploy, review, test..."
+									? ruleType === "scenario"
+										? t("workflow.newScenarioHint")
 										: ruleType === "workflow"
 											? t("skycodeRules.workflowNameHint")
 											: ruleType === "skill"
 												? t("skycodeRules.skillNameHint")
 												: t("skycodeRules.ruleNameHint")
-									: ruleType === "multi-step-workflow"
+									: ruleType === "scenario"
 										? t("workflow.newScenario")
 										: ruleType === "workflow"
 											? t("skycodeRules.newWorkflowFile")
@@ -266,6 +273,31 @@ const NewRuleRow: React.FC<NewRuleRowProps> = ({ isGlobal, ruleType, existingHoo
 							value={isExpanded ? filename : ""}
 						/>
 
+						{isExpanded && ruleType === "scenario" && (
+							<div className="flex shrink-0 items-center gap-0.5 mx-1 text-xs" role="radiogroup">
+								{(["steps", "text"] as const).map((kind) => (
+									<button
+										aria-checked={scenarioKind === kind}
+										className={cn(
+											"px-1.5 py-0.5 rounded-xs border-0 cursor-pointer",
+											scenarioKind === kind
+												? "bg-button-background text-button-foreground"
+												: "bg-transparent text-description hover:text-foreground",
+										)}
+										key={kind}
+										onClick={(e) => {
+											e.stopPropagation()
+											setScenarioKind(kind)
+											inputRef.current?.focus()
+										}}
+										role="radio"
+										title={t(kind === "steps" ? "workflow.kindStepsHint" : "workflow.kindTextHint")}
+										type="button">
+										{t(kind === "steps" ? "workflow.kindSteps" : "workflow.kindText")}
+									</button>
+								))}
+							</div>
+						)}
 						<Button
 							aria-label={
 								isExpanded

@@ -1040,7 +1040,10 @@ export class Task {
 		const workflowDefinition = await this.detectMultiStepWorkflow(task)
 		if (workflowDefinition) {
 			const { WorkflowOrchestrator } = await import("@core/workflow")
-			const orchestrator = new WorkflowOrchestrator(this.asWorkflowCapable(), workflowDefinition, task || "", "")
+			// [SKYCODE] Сама команда «/имя» модели не нужна — передаём только то, что пользователь дописал к ней
+			const { SLASH_COMMAND_IN_TEXT } = await import("@core/workflow/resolveCommand")
+			const userInput = (task || "").replace(SLASH_COMMAND_IN_TEXT, " ").trim()
+			const orchestrator = new WorkflowOrchestrator(this.asWorkflowCapable(), workflowDefinition, userInput, "")
 			this._session?.pipeline.start()
 			await orchestrator.execute()
 			this._session?.pipeline.complete()
@@ -1432,38 +1435,30 @@ export class Task {
 			return null
 		}
 
-		const slashMatch = task.match(/(^|\s)\/([\p{L}\p{N}_.-]+)(?=\s|$)/u)
+		// [SKYCODE] Тот же поиск, что и в чате (core/workflow/resolveCommand): имя с расширением или без
+		const { SLASH_COMMAND_IN_TEXT, resolveScenario } = await import("@core/workflow/resolveCommand")
+		const slashMatch = task.match(SLASH_COMMAND_IN_TEXT)
 		if (!slashMatch) {
 			return null
 		}
 
-		const commandName = slashMatch[2]
 		const stateManager = StateManager.get()
-
-		const globalToggles = stateManager.getGlobalSettingsKey("globalWorkflowToggles") || {}
-		const localToggles = stateManager.getWorkspaceStateKey("workflowToggles") || {}
-
-		const allPaths = [
-			...Object.entries(localToggles).filter(([_, v]) => v),
-			...Object.entries(globalToggles).filter(([_, v]) => v),
-		]
-
-		for (const [filePath] of allPaths) {
-			const fileName = filePath.replace(/^.*[/\\]/, "")
-			if (fileName === commandName || fileName === `${commandName}.yaml` || fileName === `${commandName}.yml`) {
-				const { isMultiStepWorkflow, parseWorkflowFile } = await import("@core/workflow")
-				if (isMultiStepWorkflow(filePath)) {
-					try {
-						return await parseWorkflowFile(filePath)
-					} catch (error) {
-						Logger.error(`Failed to parse multi-step workflow ${filePath}:`, error)
-						return null
-					}
-				}
-			}
+		const scenario = resolveScenario(
+			slashMatch[2],
+			stateManager.getWorkspaceStateKey("workflowToggles") || {},
+			stateManager.getGlobalSettingsKey("globalWorkflowToggles") || {},
+		)
+		if (!scenario?.multiStep) {
+			return null
 		}
 
-		return null
+		const { parseWorkflowFile } = await import("@core/workflow")
+		try {
+			return await parseWorkflowFile(scenario.fullPath)
+		} catch (error) {
+			Logger.error(`Failed to parse multi-step workflow ${scenario.fullPath}:`, error)
+			return null
+		}
 	}
 
 	/**

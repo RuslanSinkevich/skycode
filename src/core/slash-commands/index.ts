@@ -1,6 +1,8 @@
 import type { ApiProviderInfo } from "@core/api"
 import { SkycodeRulesToggles } from "@shared/skycode-rules"
 import fs from "fs/promises"
+import { renderStepsAsInstructions, resolveScenario, SLASH_COMMAND_IN_TEXT } from "@core/workflow/resolveCommand"
+import { parseWorkflowFile } from "@core/workflow/WorkflowParser"
 import { Logger } from "@/shared/services/Logger"
 import { isNativeToolCallingConfig } from "@/utils/model-utils"
 import {
@@ -10,11 +12,6 @@ import {
 	newRuleToolResponse,
 	newTaskToolResponse,
 } from "../prompts/commands"
-
-type Workflow = {
-	fullPath: string
-	fileName: string
-}
 
 /**
  * Processes text for slash commands and transforms them with appropriate instructions
@@ -73,7 +70,8 @@ export async function parseSlashCommands(
 	//   - Partial words: "foo/bar" - same reason
 	//
 	// Only ONE slash command per message is processed (first match found).
-	const slashCommandInTextRegex = /(^|\s)\/([a-zA-Z0-9_.-]+)(?=\s|$)/
+	// [SKYCODE] Имя команды может быть на любом алфавите («/проверка»), см. core/workflow/resolveCommand.
+	const slashCommandInTextRegex = SLASH_COMMAND_IN_TEXT
 
 	// Helper function to calculate positions and remove slash command from text
 	const removeSlashCommand = (
@@ -123,29 +121,16 @@ export async function parseSlashCommands(
 				return { processedText: processedText, needsSkycoderulesFileCheck: commandName === "newrule" }
 			}
 
-			const globalWorkflows: Workflow[] = Object.entries(globalWorkflowToggles)
-				.filter(([_, enabled]) => enabled)
-				.map(([filePath, _]) => ({
-					fullPath: filePath,
-					fileName: filePath.replace(/^.*[/\\]/, ""),
-				}))
-
-			const localWorkflows: Workflow[] = Object.entries(localWorkflowToggles)
-				.filter(([_, enabled]) => enabled)
-				.map(([filePath, _]) => ({
-					fullPath: filePath,
-					fileName: filePath.replace(/^.*[/\\]/, ""),
-				}))
-
-			// local workflows have precedence over global workflows
-			const enabledWorkflows: Workflow[] = [...localWorkflows, ...globalWorkflows]
-
-			// Then check if the command matches any enabled workflow filename
-			const matchingWorkflow = enabledWorkflows.find((workflow) => workflow.fileName === commandName)
+			// [SKYCODE] Сценарий ищется и по имени без расширения: «/review» найдёт review.md или review.yaml.
+			// Сценарии проекта важнее глобальных.
+			const matchingWorkflow = resolveScenario(commandName, localWorkflowToggles, globalWorkflowToggles)
 
 			if (matchingWorkflow) {
 				try {
-					const workflowContent = (await fs.readFile(matchingWorkflow.fullPath, "utf8")).trim()
+					// Пошаговый сценарий посреди задачи: шаги отдаём читаемым списком, а не сырым YAML
+					const workflowContent = matchingWorkflow.multiStep
+						? renderStepsAsInstructions(await parseWorkflowFile(matchingWorkflow.fullPath))
+						: (await fs.readFile(matchingWorkflow.fullPath, "utf8")).trim()
 
 					// remove the slash command and add custom instructions at the top of this message
 					const textWithoutSlashCommand = removeSlashCommand(text, tagContent, contentStartIndex, slashMatch)

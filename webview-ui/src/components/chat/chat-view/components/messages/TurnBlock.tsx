@@ -1,6 +1,6 @@
 import { SkycodeMessage } from "@shared/ExtensionMessage"
 import React, { memo, useCallback, useState, } from "react"
-import UserMessage from "@/components/chat/UserMessage"
+import UserMessage, { hasTextSelection } from "@/components/chat/UserMessage"
 import { MessageHandlers, ToggleRowExpansion } from "../../types/chatTypes"
 import { TurnData } from "../../utils/messageUtils"
 import { MessageRenderer } from "./MessageRenderer"
@@ -41,6 +41,10 @@ export const TurnBlock: React.FC<TurnBlockProps> = memo(({
 	const [isExpanded, setIsExpanded] = useState(false)
 
 	const toggleExpanded = useCallback(() => {
+		// [SKYCODE] Не разворачиваем, если пользователь выделял текст в превью.
+		if (hasTextSelection()) {
+			return
+		}
 		setIsExpanded((prev) => !prev)
 	}, [])
 

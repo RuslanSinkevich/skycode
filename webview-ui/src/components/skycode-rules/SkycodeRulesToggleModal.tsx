@@ -28,9 +28,15 @@ import { WorkflowEditor, type WorkflowEditorData } from "@/components/workflow/W
 import HookRow from "./HookRow"
 import NewRuleRow from "./NewRuleRow"
 import RuleRow from "./RuleRow"
+import { scenarioCommandName } from "@/utils/slash-commands"
 import RulesToggleList from "./RulesToggleList"
 
-const SkycodeRulesToggleModal: React.FC = () => {
+interface SkycodeRulesToggleModalProps {
+	/** [SKYCODE] Подставить команду сценария в поле ввода чата (когда сразу запускать нельзя или нужен ввод). */
+	onInsertCommand?: (command: string) => void
+}
+
+const SkycodeRulesToggleModal: React.FC<SkycodeRulesToggleModalProps> = ({ onInsertCommand }) => {
 	const { t } = useI18n()
 	const {
 		globalSkycodeRulesToggles = {},
@@ -40,6 +46,7 @@ const SkycodeRulesToggleModal: React.FC = () => {
 		localAgentsRulesToggles = {},
 		localWorkflowToggles = {},
 		globalWorkflowToggles = {},
+		currentTaskItem,
 		globalSkillsToggles: _globalSkillsToggles = {},
 		localSkillsToggles: _localSkillsToggles = {},
 		hooksEnabled,
@@ -68,7 +75,7 @@ const SkycodeRulesToggleModal: React.FC = () => {
 	const { width: viewportWidth, height: viewportHeight } = useWindowSize()
 	const [arrowPosition, setArrowPosition] = useState(0)
 	const [menuPosition, setMenuPosition] = useState(0)
-	const [currentView, setCurrentView] = useState<"rules" | "workflows" | "scenarios" | "hooks" | "skills">("rules")
+	const [currentView, setCurrentView] = useState<"rules" | "workflows" | "hooks" | "skills">("rules")
 	const [editingWorkflow, setEditingWorkflow] = useState<{ filePath: string; data: WorkflowEditorData } | null>(null)
 
 	// Auto-switch to rules tab if hooks become disabled while viewing hooks tab
@@ -227,27 +234,17 @@ const SkycodeRulesToggleModal: React.FC = () => {
 		.map(([path, enabled]): [string, boolean] => [path, enabled as boolean])
 		.sort(([a], [b]) => a.localeCompare(b))
 
-	const isYamlPath = (p: string) => /\.(yaml|yml)$/i.test(p)
+	// [SKYCODE] Сценарии — одним списком: текстовые (.md) и пошаговые (.yaml) вместе, по имени команды
+	const byCommandName = ([a]: [string, boolean], [b]: [string, boolean]) =>
+		scenarioCommandName(a).localeCompare(scenarioCommandName(b))
 
 	const localWorkflows = Object.entries(localWorkflowToggles || {})
 		.map(([path, enabled]): [string, boolean] => [path, enabled as boolean])
-		.filter(([p]) => !isYamlPath(p))
-		.sort(([a], [b]) => a.localeCompare(b))
+		.sort(byCommandName)
 
 	const globalWorkflows = Object.entries(globalWorkflowToggles || {})
 		.map(([path, enabled]): [string, boolean] => [path, enabled as boolean])
-		.filter(([p]) => !isYamlPath(p))
-		.sort(([a], [b]) => a.localeCompare(b))
-
-	const localScenarios = Object.entries(localWorkflowToggles || {})
-		.map(([path, enabled]): [string, boolean] => [path, enabled as boolean])
-		.filter(([p]) => isYamlPath(p))
-		.sort(([a], [b]) => a.localeCompare(b))
-
-	const globalScenarios = Object.entries(globalWorkflowToggles || {})
-		.map(([path, enabled]): [string, boolean] => [path, enabled as boolean])
-		.filter(([p]) => isYamlPath(p))
-		.sort(([a], [b]) => a.localeCompare(b))
+		.sort(byCommandName)
 
 	// Handle toggle rule using gRPC
 	const toggleRule = (isGlobal: boolean, rulePath: string, enabled: boolean) => {
@@ -392,15 +389,30 @@ const SkycodeRulesToggleModal: React.FC = () => {
 			})
 	}
 
+	// [SKYCODE] ▶: в пустой вкладке запускаем сразу. Если во вкладке идёт задача (новая задача её бы заменила)
+	// или пошаговому сценарию нужен ввод — подставляем «/имя » в поле ввода, пользователь допишет и отправит.
 	const handleRunWorkflow = useCallback(
-		(rulePath: string) => {
-			const fileName = rulePath.replace(/^.*[/\\]/, "").replace(/\.(yaml|yml|md|txt)$/i, "")
-			TaskServiceClient.newTask(NewTaskRequest.create({ text: `/${fileName}`, images: [] })).catch((err) =>
+		async (rulePath: string) => {
+			const command = `/${scenarioCommandName(rulePath)}`
+			let needsInput = false
+			if (/\.(yaml|yml)$/i.test(rulePath)) {
+				try {
+					const definition = await FileServiceClient.loadWorkflowDefinition(StringRequest.create({ value: rulePath }))
+					needsInput = definition.requiresInput
+				} catch (err) {
+					console.error("Failed to load workflow:", err)
+				}
+			}
+			setIsVisible(false)
+			if ((needsInput || currentTaskItem) && onInsertCommand) {
+				onInsertCommand(command)
+				return
+			}
+			TaskServiceClient.newTask(NewTaskRequest.create({ text: command, images: [] })).catch((err) =>
 				console.error("Failed to run workflow:", err),
 			)
-			setIsVisible(false)
 		},
-		[],
+		[currentTaskItem, onInsertCommand],
 	)
 
 	const handleEditWorkflow = useCallback(
@@ -425,6 +437,16 @@ const SkycodeRulesToggleModal: React.FC = () => {
 				.catch((err) => console.error("Failed to load workflow:", err))
 		},
 		[],
+	)
+
+	// [SKYCODE] Новый пошаговый сценарий сразу открываем в редакторе шагов (текстовый откроется в VS Code)
+	const handleScenarioCreated = useCallback(
+		(filePath: string) => {
+			if (/\.(yaml|yml)$/i.test(filePath)) {
+				handleEditWorkflow(filePath)
+			}
+		},
+		[handleEditWorkflow],
 	)
 
 	const handleSaveWorkflow = useCallback(
@@ -514,9 +536,6 @@ const SkycodeRulesToggleModal: React.FC = () => {
 								{t("skycodeRules.rules")}
 							</TabButton>
 							<TabButton isActive={currentView === "workflows"} onClick={() => setCurrentView("workflows")}>
-								{t("skycodeRules.workflows")}
-							</TabButton>
-							<TabButton isActive={currentView === "scenarios"} onClick={() => setCurrentView("scenarios")}>
 								{t("workflow.scenarios")}
 							</TabButton>
 								{hooksEnabled && (
@@ -537,16 +556,7 @@ const SkycodeRulesToggleModal: React.FC = () => {
 							{currentView === "rules" ? (
 								<p>{t("skycodeRules.rulesDescription")}</p>
 							) : currentView === "workflows" ? (
-								<p>
-									{t("skycodeRules.workflowsDescription")}{" "}
-									<span className="text-foreground font-bold">/workflow-name</span>{" "}
-									{t("skycodeRules.workflowsDescriptionSuffix")}
-								</p>
-							) : currentView === "scenarios" ? (
-								<p>
-									{t("workflow.scenariosDescription")}
-									{" "}{t("workflow.scenariosHint")}
-								</p>
+								<p>{t("workflow.tabDescription")}</p>
 							) : currentView === "skills" ? (
 								<p>
 									{t("skycodeRules.skillsDescriptionPrefix")} <span className="font-bold">use_skill</span>{" "}
@@ -622,73 +632,37 @@ const SkycodeRulesToggleModal: React.FC = () => {
 							</>
 						) : currentView === "workflows" ? (
 							<>
-								{/* Global Workflows Section */}
+								{/* [SKYCODE] Сценарии: глобальные (во всех проектах) и этого проекта (.skycoderules/workflows) */}
 								<div className="mb-3">
-									<div className="text-sm font-normal mb-2">{t("skycodeRules.globalWorkflows")}</div>
+									<div className="text-sm font-normal mb-2">{t("workflow.globalScenarios")}</div>
 									<RulesToggleList
 										isGlobal={true}
 										listGap="small"
+										onEditWorkflow={handleEditWorkflow}
+										onRunWorkflow={handleRunWorkflow}
 										rules={globalWorkflows}
 										ruleType={"workflow"}
-										showNewRule={true}
+										showNewRule={false}
 										showNoRules={false}
 										toggleRule={(rulePath, enabled) => toggleWorkflow(true, rulePath, enabled)}
 									/>
+									<NewRuleRow isGlobal={true} onCreated={handleScenarioCreated} ruleType="scenario" />
 								</div>
 
-								{/* Local Workflows Section */}
 								<div className="-mb-2.5">
-									<div className="text-sm font-normal mb-2">{t("skycodeRules.workspaceWorkflows")}</div>
-									<RulesToggleList
-										isGlobal={false}
-										listGap="small"
-										rules={localWorkflows}
-										ruleType={"workflow"}
-										showNewRule={true}
-										showNoRules={false}
-										toggleRule={(rulePath, enabled) => toggleWorkflow(false, rulePath, enabled)}
-									/>
-								</div>
-							</>
-						) : currentView === "scenarios" ? (
-							<>
-								{/* Global Scenarios */}
-								{globalScenarios.length > 0 && (
-									<div className="mb-3">
-										<div className="text-sm font-normal mb-2">{t("workflow.globalScenarios")}</div>
-										<RulesToggleList
-											isGlobal={true}
-											listGap="small"
-											onEditWorkflow={handleEditWorkflow}
-											onRunWorkflow={handleRunWorkflow}
-											rules={globalScenarios}
-											ruleType={"workflow"}
-											showNewRule={false}
-											showNoRules={false}
-											toggleRule={(rulePath, enabled) => toggleWorkflow(true, rulePath, enabled)}
-										/>
-									</div>
-								)}
-
-								{/* Local Scenarios */}
-								<div className="mb-3">
 									<div className="text-sm font-normal mb-2">{t("workflow.workspaceScenarios")}</div>
 									<RulesToggleList
 										isGlobal={false}
 										listGap="small"
 										onEditWorkflow={handleEditWorkflow}
 										onRunWorkflow={handleRunWorkflow}
-										rules={localScenarios}
+										rules={localWorkflows}
 										ruleType={"workflow"}
 										showNewRule={false}
 										showNoRules={false}
 										toggleRule={(rulePath, enabled) => toggleWorkflow(false, rulePath, enabled)}
 									/>
-								</div>
-
-								{/* New scenario */}
-								<div className="-mb-2.5">
-									<NewRuleRow isGlobal={false} ruleType="multi-step-workflow" />
+									<NewRuleRow isGlobal={false} onCreated={handleScenarioCreated} ruleType="scenario" />
 								</div>
 							</>
 						) : currentView === "hooks" ? (

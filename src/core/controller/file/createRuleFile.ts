@@ -41,6 +41,9 @@ export async function createRuleFile(controller: Controller, request: RuleFileRe
 	}
 
 	const fileTypeName = request.type === "workflow" ? "workflow" : "rule"
+	// [SKYCODE] Пошаговый сценарий правится в визуальном редакторе панели (он откроется по filePath из ответа),
+	// а не как YAML в редакторе VS Code
+	const opensInPanel = request.type === "workflow" && /\.(yaml|yml)$/i.test(filePath)
 
 	if (fileExists) {
 		const message = `${fileTypeName} file "${request.filename}" already exists.`
@@ -49,7 +52,9 @@ export async function createRuleFile(controller: Controller, request: RuleFileRe
 			message,
 		})
 		// Still open it for editing
-		await openFile(controller, { value: filePath })
+		if (!opensInPanel) {
+			await openFile(controller, { value: filePath })
+		}
 	} else {
 		if (request.type === "workflow") {
 			await refreshWorkflowToggles(controller, cwd)
@@ -58,7 +63,9 @@ export async function createRuleFile(controller: Controller, request: RuleFileRe
 		}
 		await controller.postStateToWebview()
 
-		await openFile(controller, { value: filePath })
+		if (!opensInPanel) {
+			await openFile(controller, { value: filePath })
+		}
 
 		const message = `Created new ${request.isGlobal ? "global" : "workspace"} ${fileTypeName} file: ${request.filename}`
 		HostProvider.window.showMessage({

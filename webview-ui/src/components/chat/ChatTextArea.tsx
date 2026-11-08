@@ -648,7 +648,21 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 
 							<ServersToggleModal />
 
-							<SkycodeRulesToggleModal />
+							<SkycodeRulesToggleModal
+								onInsertCommand={(command) => {
+									// [SKYCODE] Команда сценария — в начало поля, курсор в конец: пользователь дописывает задачу
+									const rest = inputValue.trim()
+									const next = rest ? `${command} ${rest}` : `${command} `
+									setInputValue(next)
+									setTimeout(() => {
+										const el = textAreaRef.current
+										if (el) {
+											el.focus()
+											el.setSelectionRange(next.length, next.length)
+										}
+									}, 0)
+								}}
+							/>
 
 							{/* [SKYCODE] Auto-approve commands toggle */}
 							<Tooltip>
