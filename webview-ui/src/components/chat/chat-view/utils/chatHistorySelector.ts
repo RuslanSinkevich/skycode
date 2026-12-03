@@ -39,7 +39,7 @@ export function createChatHistorySelector() {
 			result.modifiedMessages.at(-1) === old && result.visibleMessages.at(-1) === old &&
 			(item === old || (Array.isArray(item) && item.at(-1) === old)) &&
 			previous.every((msg, i) => i === messages.length - 1 || msg === messages[i])) {
-			const updated = Array.isArray(item) ? replaceLast(item, tail) : tail
+			const updated = Array.isArray(item) ? Object.assign(item.slice(0, -1).concat(tail), "_isProcessBlock" in item ? { _isProcessBlock: item._isProcessBlock } : {}) : tail
 			result = {
 				modifiedMessages: replaceLast(result.modifiedMessages, tail),
 				visibleMessages: replaceLast(result.visibleMessages, tail),
