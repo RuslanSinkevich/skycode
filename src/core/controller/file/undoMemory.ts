@@ -34,6 +34,10 @@ export async function undoMemory(controller: Controller, request: Int64Request):
 			if (payload.action === "forgot") {
 				await store.restore(entry, cwd)
 			} else if (payload.previous) {
+				// [SKYCODE] Замена с переносом в другую память: новую запись убираем, старую возвращаем на место
+				if (payload.previous.id !== entry.id) {
+					await store.forget(entry.id, cwd)
+				}
 				await store.restore(payload.previous as unknown as MemoryEntry, cwd)
 			} else {
 				await store.forget(entry.id, cwd)

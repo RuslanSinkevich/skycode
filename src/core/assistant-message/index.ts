@@ -67,6 +67,7 @@ export const toolParamNames = [
 	"data",
 	"fact",
 	"evidence",
+	"replaces",
 ] as const
 
 export type ToolParamName = (typeof toolParamNames)[number]

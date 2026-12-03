@@ -87,6 +87,30 @@ describe("memory: applyRemember", () => {
 		second.file.entries.length.should.equal(1)
 	})
 
+	it("replaces the entry named in replaces even when the corrected fact is not similar", () => {
+		const first = remember(emptyMemoryFile(), "Предпочитает подробные отчёты", "отвечай коротко")
+		if (!first.ok) throw new Error("first not saved")
+		const corrected = applyRemember(
+			first.file,
+			{
+				fact: "Отвечать коротко, не соглашаться по умолчанию",
+				type: "preference",
+				evidence: "не соглашайся по умолчанию",
+				replaces: first.entry.id,
+			},
+			ctx(),
+		)
+		corrected.ok.should.equal(true)
+		if (!corrected.ok) return
+		corrected.action.should.equal("updated")
+		corrected.entry.id.should.equal(first.entry.id)
+		corrected.file.entries.length.should.equal(1)
+		// без replaces тот же текст стал бы второй записью
+		const duplicate = remember(first.file, "Отвечать коротко, не соглашаться по умолчанию", "не соглашайся по умолчанию")
+		if (!duplicate.ok) throw new Error("not saved")
+		duplicate.file.entries.length.should.equal(2)
+	})
+
 	it("confirms a probation fact when it is said again in another task", () => {
 		const first = remember(emptyMemoryFile(), "Предпочитает короткие ответы без отчётов", "отвечай коротко")
 		if (!first.ok) throw new Error("first not saved")

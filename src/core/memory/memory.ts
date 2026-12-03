@@ -159,6 +159,8 @@ export interface RememberInput {
 	fact: string
 	type: string
 	evidence: string
+	/** [SKYCODE] id записи, которую этот факт исправляет: она заменяется, а не остаётся дублем */
+	replaces?: string
 }
 
 export interface RememberContext {
@@ -237,6 +239,13 @@ export function applyRemember(file: MemoryFile, input: RememberInput, ctx: Remem
 			best = e
 			bestScore = s
 		}
+	}
+	// [SKYCODE] Явная замена: исправленный факт обычно мало похож на старый, поэтому по сходству он
+	// добавлялся дублем. Указанный id заменяется независимо от сходства.
+	const replaced = input.replaces ? file.entries.find((e) => e.id === input.replaces?.trim()) : undefined
+	if (replaced) {
+		best = replaced
+		bestScore = 1
 	}
 
 	if (best && bestScore >= DUPLICATE_SIMILARITY) {

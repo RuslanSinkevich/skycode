@@ -96,7 +96,7 @@ export class RememberToolHandler implements IToolHandler, IPartialBlockHandler {
 		config.taskState.consecutiveMistakeCount = 0
 
 		const result = await MemoryStore.get().remember(
-			{ fact, type, evidence },
+			{ fact, type, evidence, replaces: block.params.replaces || undefined },
 			{ taskId: config.taskId, cwd: config.cwd, userTexts: userTextsOf(config) },
 		)
 		if (!result.ok) {

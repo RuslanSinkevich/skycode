@@ -247,6 +247,16 @@ export class MemoryStore {
 			if (result.ok) {
 				await this.write(filePath, result.file)
 				this.writesByTask.set(ctx.taskId, (this.writesByTask.get(ctx.taskId) ?? 0) + 1)
+				// [SKYCODE] Заменяемая запись лежит в другой памяти (сменился тип) — убираем её там
+				const replacesId = input.replaces?.trim()
+				if (replacesId && !file.entries.some((e) => e.id === replacesId)) {
+					const otherPath = await this.pathForScope(scope === "project" ? "global" : "project", ctx.cwd)
+					const { file: next, removed } = applyForget(await this.load(otherPath), replacesId)
+					if (removed) {
+						await this.write(otherPath, next)
+						return { ...result, action: "updated" as const, previous: removed }
+					}
+				}
 			}
 			return result
 		})

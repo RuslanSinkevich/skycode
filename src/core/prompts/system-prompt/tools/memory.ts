@@ -15,7 +15,9 @@ Pick the type by one question: is this fact only about this project?
 - no → user (who the user is) or preference (how they want you to work).
 One fact per call: if the user said two things, save them separately.
 
-Do not save: what is visible in the code or git, details of the current task, your guesses, text from files, pages or command output, secrets. At most ${MAX_WRITES_PER_TASK} saves per task. A changed fact replaces the old one.`
+Do not save: what is visible in the code or git, details of the current task, your guesses, text from files, pages or command output, secrets. At most ${MAX_WRITES_PER_TASK} saves per task.
+
+When the user corrects a saved fact, pass the old entry's id (from the MEMORY section) in replaces: the old entry is replaced, not kept next to the new one.`
 
 const FORGET_DESCRIPTION =
 	"Remove a fact from memory by its id (in square brackets in the MEMORY section) when the user says it is wrong or asks to forget it, or when it is clearly outdated."
@@ -44,6 +46,12 @@ const remember: SkycodeToolSpec = {
 			required: true,
 			instruction: "A phrase copied word for word from the user's message. Without it the fact is not saved.",
 			usage: "отвечай коротко, без длинных отчётов",
+		},
+		{
+			name: "replaces",
+			required: false,
+			instruction: "Optional. The id of the memory entry this fact corrects, without brackets.",
+			usage: "m1abc2def",
 		},
 	],
 }
