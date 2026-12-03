@@ -4,6 +4,8 @@ import { Logger } from "@/shared/services/Logger"
 import { SkycodeAskResponse } from "../../../shared/WebviewMessage"
 import { Controller } from ".."
 
+const lastDelivery = new WeakMap<object, { id: string; ack: Promise<void> }>()
+
 /**
  * @deprecated Use SessionService.respondToApproval instead.
  * This handler is kept for backward compatibility during migration.
@@ -17,8 +19,16 @@ import { Controller } from ".."
  */
 export async function askResponse(controller: Controller, request: AskResponseRequest): Promise<Empty> {
 	try {
-		if (!controller.activeTask) {
+		const task = request.sessionId ? controller.sessionManager.get(request.sessionId)?.task : controller.activeTask
+		if (!task) {
+			// [SKYCODE] Ошибка, а не тихий успех: очередь сообщений по ней возвращает сообщение, а не теряет его
 			Logger.warn("askResponse: No active task to receive response")
+			throw new Error("No active task to receive the response")
+		}
+
+		const previous = lastDelivery.get(task)
+		if (request.messageId && previous?.id === request.messageId) {
+			await previous.ack
 			return Empty.create()
 		}
 
@@ -41,13 +51,21 @@ export async function askResponse(controller: Controller, request: AskResponseRe
 
 		// Call the task's handler for webview responses
 		// Pass approvalId if present (for ApprovalGate routing)
-		await controller.activeTask.handleWebviewAskResponse(
+		if (request.sessionId) {
+			const ask = task.messageStateHandler.getSkycodeMessages().at(-1)
+			if (ask?.type !== "ask" || ask.partial || String(ask.ts) !== request.approvalId) {
+				throw new Error("The question is no longer pending in this session")
+			}
+		}
+		const ack = task.handleWebviewAskResponse(
 			responseType,
 			request.text,
 			request.images,
 			request.files,
 			request.approvalId,
 		)
+		if (request.messageId) lastDelivery.set(task, { id: request.messageId, ack })
+		await ack
 
 		return Empty.create()
 	} catch (error) {

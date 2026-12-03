@@ -30,14 +30,20 @@ export function TabStrip({
 	createObserver = defaultObserverFactory,
 	measureWidth = defaultMeasureWidth,
 	onToggleHistory,
+	pendingTab,
+	onPendingTab,
 }: {
 	/** Открывает/закрывает шторку истории */
 	onToggleHistory?: () => void
+	pendingTab?: string
+	onPendingTab?: (id: string | undefined) => void
 	createObserver?: ResizeObserverFactory
 	measureWidth?: (el: HTMLElement) => number
 }) {
 	const { t } = useI18n()
-	const { tabs, activeTabId } = useExtensionState()
+	const { tabs, activeTabId: confirmedTab } = useExtensionState()
+	const activeTabId = pendingTab ?? confirmedTab
+	const latest = useRef<string | undefined>(undefined)
 	const stripRef = useRef<HTMLDivElement>(null)
 	const [width, setWidth] = useState<number>(Number.POSITIVE_INFINITY)
 	const [menuOpen, setMenuOpen] = useState(false)
@@ -98,10 +104,13 @@ export function TabStrip({
 	}, [menuOpen])
 
 	const switchTab = useCallback((id: string) => {
-		TaskServiceClient.switchTab(StringRequest.create({ value: id })).catch((err) =>
-			console.error("[TabStrip] switchTab failed:", err),
-		)
-	}, [])
+		latest.current = id
+		onPendingTab?.(id)
+		TaskServiceClient.switchTab(StringRequest.create({ value: id })).catch((err) => {
+			if (latest.current === id) onPendingTab?.(undefined)
+			console.error("[TabStrip] switchTab failed:", err)
+		})
+	}, [onPendingTab])
 	const closeTab = useCallback((id: string) => {
 		TaskServiceClient.closeTab(StringRequest.create({ value: id })).catch((err) =>
 			console.error("[TabStrip] closeTab failed:", err),

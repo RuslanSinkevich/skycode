@@ -9,6 +9,13 @@ describe('ApprovalGate', () => {
     gate = new ApprovalGate()
   })
 
+  it('routes early replies by ask timestamp when registration order changes', async () => {
+    gate.handleResponse('messageResponse', 'for A', [], [], 1)
+    gate.handleResponse('messageResponse', 'for B', [], [], 2)
+    ;(await gate.waitForResponse(2, 'B')).text!.should.equal('for B')
+    ;(await gate.waitForResponse(1, 'A')).text!.should.equal('for A')
+  })
+
   describe('normal flow: waitForResponse + handleResponse', () => {
     it('should resolve when handleResponse is called after waitForResponse', async () => {
       const ts = Date.now()

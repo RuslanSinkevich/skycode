@@ -8,6 +8,7 @@ import { Controller } from ".."
  * @returns Empty response
  */
 export async function cancelTask(controller: Controller, _request: EmptyRequest): Promise<Empty> {
-	await controller.cancelTask()
+	const task = _request.sessionId ? controller.sessionManager.get(_request.sessionId)?.task : controller.activeTask
+	if (task) await controller.cancelTask(task.taskId)
 	return Empty.create()
 }

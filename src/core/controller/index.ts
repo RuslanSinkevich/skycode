@@ -4,7 +4,7 @@ import { sanitizeTruncatedPlaceholder } from "@shared/proto-conversions/skycode-
 import { getHooksEnabledSafe } from "@core/hooks/hooks-utils"
 import { detectWorkspaceRoots } from "@core/workspace/detection"
 import { setupWorkspaceManager } from "@core/workspace/setup"
-import type { WorkspaceRootManager } from "@core/workspace/WorkspaceRootManager"
+import { WorkspaceRootManager } from "@core/workspace/WorkspaceRootManager"
 import { McpHub } from "@services/mcp/McpHub"
 import type { ApiProvider, ModelInfo } from "@shared/api"
 import { GIGAAM_MODEL_ID, isGigaAmActive } from "@shared/DictationSettings"
@@ -170,7 +170,7 @@ export class Controller {
 			const resolvers = this._postStatePromiseResolvers
 			this._postStatePromiseResolvers = []
 			for (const r of resolvers) {
-				r()
+				r.resolve()
 			}
 		}
 		this._postStatePending = false
@@ -246,7 +246,10 @@ export class Controller {
 			detectRoots: detectWorkspaceRoots,
 		})
 
-		const cwd = this.workspaceManager?.getPrimaryRoot()?.path || (await getCwd(getDesktopDir()))
+		const windowRoots = this.workspaceManager
+		const windowCwd = windowRoots?.getPrimaryRoot()?.path || (await getCwd(getDesktopDir()))
+		const cwd = historyItem?.cwdOnTaskInitialization || historyItem?.shadowGitConfigWorkTree || windowCwd
+		const workspaceManager = cwd === windowCwd ? windowRoots : await WorkspaceRootManager.fromLegacyCwd(cwd)
 
 		const taskId = historyItem?.id || Date.now().toString()
 		const taskSessionId = targetSession?.id ?? requestedSessionId ?? taskId
@@ -276,7 +279,7 @@ export class Controller {
 			vscodeTerminalExecutionMode,
 			cwd,
 			stateManager: this.stateManager,
-			workspaceManager: this.workspaceManager,
+			workspaceManager,
 			task,
 			images,
 			files,
@@ -476,7 +479,7 @@ export class Controller {
 				// Re-initialize task to keep it visible in UI with resume button
 				await this.initTask(undefined, undefined, undefined, historyItem, { sessionId })
 			} else {
-				await this.closeSession(sessionId)
+				if (this.sessionManager.get(sessionId)?.task === taskToCancel) session.setTask(null)
 			}
 
 			await this.postStateToWebview()
@@ -639,33 +642,29 @@ export class Controller {
 	// dozens of times per second. We coalesce into at most one call per 300ms.
 	private _postStateThrottleTimer: ReturnType<typeof setTimeout> | null = null
 	private _postStatePending = false
-	private _postStatePromiseResolvers: Array<() => void> = []
+	private _postStatePromiseResolvers: Array<{ resolve: () => void; reject: (error: unknown) => void }> = []
 
 	async postStateToWebview() {
 		// If a throttled call is already pending, just mark that we need another update
 		if (this._postStateThrottleTimer) {
 			this._postStatePending = true
-			return new Promise<void>((resolve) => {
-				this._postStatePromiseResolvers.push(resolve)
+			return new Promise<void>((resolve, reject) => {
+				this._postStatePromiseResolvers.push({ resolve, reject })
 			})
 		}
 
-		// Execute immediately
-		await this._doPostStateToWebview()
-
-		// Set up throttle window — any calls during this window will be coalesced
-		this._postStateThrottleTimer = setTimeout(async () => {
+		// Reserve the window before starting any asynchronous snapshot work.
+		this._postStateThrottleTimer = setTimeout(() => {
 			this._postStateThrottleTimer = null
-			if (this._postStatePending) {
-				this._postStatePending = false
-				const resolvers = this._postStatePromiseResolvers
-				this._postStatePromiseResolvers = []
-				await this._doPostStateToWebview()
-				for (const r of resolvers) {
-					r()
-				}
-			}
+			if (!this._postStatePending) return
+			this._postStatePending = false
+			const waiters = this._postStatePromiseResolvers.splice(0)
+			void this.postStateToWebview().then(
+				() => waiters.forEach((w) => w.resolve()),
+				(error) => waiters.forEach((w) => w.reject(error)),
+			)
 		}, 300)
+		await this._doPostStateToWebview()
 	}
 
 	private async _doPostStateToWebview() {
@@ -812,6 +811,8 @@ export class Controller {
 		}
 	}
 
+	private snapshotRevision = 0
+
 	async getStateToPostToWebview(): Promise<ExtensionState> {
 		// [SKYCODE-SKYCODE] Capture indexing progress IMMEDIATELY before any awaits.
 		// getStateToPostToWebview has multiple awaits (openAiCodex, etc.)
@@ -874,14 +875,17 @@ export class Controller {
 		const currentTaskItem = this.activeTask?.taskId
 			? (taskHistory || []).find((item) => item.id === this.activeTask?.taskId)
 			: undefined
-		const skycodeMessages = (this.activeTask?.messageStateHandler.getSkycodeMessages() || []).map(
+		const snapshotRevision = ++this.snapshotRevision
+		const snapshotTask = this.activeTask
+		const taskCwd = snapshotTask?.workingDirectory
+		const skycodeMessages = (snapshotTask?.messageStateHandler.getSkycodeMessages() || []).map(
 			sanitizeTruncatedPlaceholder,
 		)
 		const currentSessionId = this.sessionManager.activeSessionId ?? undefined
 		// [SKYCODE] Окно контекста и порог автосжатия активной задачи — для кольца контекста
 		let contextLimits: { contextWindow: number; autoCompactThresholdTokens: number } | undefined
 		try {
-			const activeApi = this.activeTask?.api
+			const activeApi = snapshotTask?.api
 			contextLimits = activeApi ? getContextUsageLimits(activeApi, autoCondenseThreshold) : undefined
 		} catch {
 			contextLimits = undefined
@@ -961,8 +965,11 @@ export class Controller {
 			autoCompactThresholdTokens: contextLimits?.autoCompactThresholdTokens,
 			contextBreakdown,
 			skycodeMessages,
-			currentFocusChainChecklist: this.activeTask?.taskState.currentFocusChainChecklist || null,
-			pendingCommandExplanation: this.activeTask?.taskState.pendingCommandExplanation,
+			currentFocusChainChecklist: snapshotTask?.taskState.currentFocusChainChecklist || null,
+			pendingCommandExplanation: snapshotTask?.taskState.pendingCommandExplanation,
+			taskCwd,
+			snapshotRevision,
+			workspaceCwd: await getCwd("").catch(() => ""),
 			autoApprovalSettings,
 			browserSettings,
 			focusChainSettings,
@@ -1044,7 +1051,7 @@ export class Controller {
 					const configModelId = (apiConfig as Record<string, unknown>)[
 						`${modeKey}${providerModelSuffix[providerId] ?? "ApiModelId"}`
 					] as string | undefined
-					const modelId = this.activeTask?.api?.getModel()?.id ?? configModelId ?? "unknown"
+					const modelId = snapshotTask?.api?.getModel()?.id ?? configModelId ?? "unknown"
 					const providerInfo = { model: { id: modelId, info: {} as ModelInfo }, providerId, mode }
 					// Read user's session budget override (auto / strong / medium / weak / custom).
 					// Without this, the prompt profile pill always shows the auto-detected tier
@@ -1175,6 +1182,20 @@ export class Controller {
 	}
 
 	/** [SKYCODE] Делает сессию активной (вкладку видимой); остальные продолжают работать. */
+	/**
+	 * [SKYCODE] Перед запросом к задаче: если пользователь видит другую вкладку, чем активная сессия,
+	 * переключаемся на неё. Неизвестный id (вкладка уже закрыта) игнорируем.
+	 */
+	async ensureActiveSession(sessionId: string, reason: string): Promise<void> {
+		if (this.sessionManager.currentSession?.id === sessionId || !this.sessionManager.get(sessionId)) {
+			return
+		}
+		Logger.warn(
+			`[Controller] ${reason}: visible tab ${sessionId} != active session ${this.sessionManager.currentSession?.id}, switching`,
+		)
+		await this.switchSession(sessionId)
+	}
+
 	async switchSession(sessionId: string): Promise<void> {
 		const session = this.sessionManager.get(sessionId)
 		if (!session) {
@@ -1189,7 +1210,7 @@ export class Controller {
 		if (session.placeholder) {
 			await this.materializePlaceholder(session)
 		}
-		await this.postStateToWebview()
+		await this._doPostStateToWebview()
 	}
 
 	/** [SKYCODE] Создаёт Task восстановленной вкладки из истории (при первом переключении на неё). Нет в истории — вкладка закрывается. */

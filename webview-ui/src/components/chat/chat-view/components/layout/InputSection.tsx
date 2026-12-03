@@ -92,9 +92,7 @@ export const InputSection: React.FC<InputSectionProps> = ({
 			.then(() => messageHandlers.handleSendMessage(inputValue, imagesSnapshot, filesSnapshot))
 			.catch((err) => {
 				console.error("[InputSection] handleSendMessage failed, restoring input:", err)
-				setInputValue(text)
-				setSelectedImages(imagesSnapshot)
-				setSelectedFiles(filesSnapshot)
+				// The draft stays intact until the host acknowledges delivery.
 			})
 	}
 

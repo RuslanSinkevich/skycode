@@ -152,6 +152,10 @@ export class Task {
 	readonly ulid: string
 	private taskIsFavorited?: boolean
 	private cwd: string
+	/** [SKYCODE] Папка проекта, к которой привязана задача (показывается у поля ввода) */
+	get workingDirectory(): string {
+		return this.cwd
+	}
 	private taskInitializationStartTime: number
 	/**
 	 * [SKYCODE] Правила, помеченные `priority: critical`, в усечённом виде.
@@ -382,6 +386,7 @@ export class Task {
 		}
 
 		this.messageStateHandler = new MessageStateHandler({
+			cwd,
 			taskId: this.taskId,
 			ulid: this.ulid,
 			taskState: this.taskState,
@@ -512,6 +517,7 @@ export class Task {
 		// сотни тяжёлых сообщений в секунду забивали вебвью — тормозили ввод и переключение вкладок.
 		// Промежуточные обновления копим и шлём не чаще PARTIAL_THROTTLE_MS (всегда самое свежее);
 		// завершающее (partial=false) уходит сразу и отменяет отложенное.
+		protoMessage.sessionId = this._session?.id
 		if (!protoMessage.partial) {
 			this.pendingPartial = undefined
 			await sendPartialMessageEvent(protoMessage)
@@ -675,6 +681,7 @@ export class Task {
 		const askTs = approvalId ? Number(approvalId) : undefined
 		const handled = this.approvalGate.handleResponse(askResponse, text, images, files, askTs)
 		if (!handled) {
+			if (approvalId) throw new Error("This question has already received a response")
 			Logger.warn("[Task] handleWebviewAskResponse: no pending ask found, response dropped")
 		}
 	}

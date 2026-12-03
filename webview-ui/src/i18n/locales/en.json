@@ -148,6 +148,8 @@
 	"memory.row.undone": "undone",
 	"memory.row.openSettings": "Open the Memory tab",
 	"chat.commandExplanation": "What it does:",
+	"chat.projectBound": "Tab project: {{path}}",
+	"chat.projectMismatch": "The task was started in another folder: {{task}}. This window has: {{window}}. The agent works with the task folder.",
 	"features.contextTrim.auto": "Rules and agent",
 	"features.contextTrim.rules": "Rules only",
 	"features.contextTrim.off": "Off",

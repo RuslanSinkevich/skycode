@@ -91,6 +91,16 @@ async function handleLargeImagesInRequest(request: any): Promise<{ request: any 
 	return { request }
 }
 
+/**
+ * [SKYCODE] Вкладка, которую сейчас видит пользователь. Уходит в каждом unary-запросе (grpc_request.tab_id):
+ * бэкенд сверяет её с активной сессией перед запросами к задаче, чтобы сообщение не попало в другую вкладку.
+ */
+let visibleTabId: string | undefined
+
+export function setVisibleTabId(tabId: string | undefined): void {
+	visibleTabId = tabId
+}
+
 export interface Callbacks<TResponse> {
 	onResponse: (response: TResponse) => void
 	onError: (error: Error) => void
@@ -112,6 +122,7 @@ export abstract class ProtoBusClient {
 		// Preprocess images
 		const processed = await handleLargeImagesInRequest(request as any)
 		const finalRequest = processed.request
+		const tabId = visibleTabId
 
 		return new Promise((resolve, reject) => {
 			const requestId = uuidv4()
@@ -142,6 +153,7 @@ export abstract class ProtoBusClient {
 					message: PLATFORM_CONFIG.encodeMessage(finalRequest, encodeRequest),
 					request_id: requestId,
 					is_streaming: false,
+					tab_id: tabId,
 				},
 			})
 		})

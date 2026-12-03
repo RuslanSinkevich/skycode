@@ -99,6 +99,10 @@ export interface ExtensionState {
 	contextTrim?: "auto" | "rules" | "off"
 	/** [SKYCODE] Что делает команда, ждущая разрешения (параметр explanation у execute_command) */
 	pendingCommandExplanation?: { command: string; text: string }
+	/** [SKYCODE] Папка проекта задачи активной вкладки и первая папка окна VS Code */
+	snapshotRevision?: number
+	taskCwd?: string
+	workspaceCwd?: string
 	skycodeWebToolsEnabled?: SkycodeFeatureSetting
 	focusChainSettings: FocusChainSettings
 	dictationSettings: DictationSettings

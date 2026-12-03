@@ -227,6 +227,7 @@ message SkycodeMessage {
   SkycodeAskNewTask ask_new_task = 21;
   SkycodeApiReqInfo api_req_info = 22;
   SkycodeModelInfo model_info = 23;
+  optional string session_id = 24;
 }
 
 message ShowWebviewEvent {

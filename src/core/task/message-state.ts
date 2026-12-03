@@ -13,6 +13,7 @@ import { ensureTaskDirectoryExists, saveApiConversationHistory, saveSkycodeMessa
 import { TaskState } from "./TaskState"
 
 interface MessageStateHandlerParams {
+	cwd?: string
 	taskId: string
 	ulid: string
 	taskIsFavorited?: boolean
@@ -29,6 +30,7 @@ export class MessageStateHandler {
 	private taskIsFavorited: boolean
 	private updateTaskHistory: (historyItem: HistoryItem) => Promise<HistoryItem[]>
 	private taskId: string
+	private readonly cwd?: string
 	private ulid: string
 	private taskState: TaskState
 
@@ -45,6 +47,7 @@ export class MessageStateHandler {
 	private lastTaskDirSizeAt = 0
 
 	constructor(params: MessageStateHandlerParams) {
+		this.cwd = params.cwd
 		this.taskId = params.taskId
 		this.ulid = params.ulid
 		this.taskState = params.taskState
@@ -107,7 +110,7 @@ export class MessageStateHandler {
 				]
 			const lastModelInfo = [...this.apiConversationHistory].reverse().find((msg) => msg.modelInfo !== undefined)
 			const taskDirSize = await this.getTaskDirSize()
-			const cwd = await getCwd(getDesktopDir())
+			const cwd = this.cwd ?? await getCwd(getDesktopDir())
 			await this.updateTaskHistory({
 				id: this.taskId,
 				ulid: this.ulid,

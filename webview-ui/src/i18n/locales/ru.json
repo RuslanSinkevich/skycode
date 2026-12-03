@@ -148,6 +148,8 @@
 	"memory.row.undone": "отменено",
 	"memory.row.openSettings": "Открыть вкладку «Память»",
 	"chat.commandExplanation": "Что делает:",
+	"chat.projectBound": "Проект вкладки: {{path}}",
+	"chat.projectMismatch": "Задача начата в другой папке: {{task}}. В этом окне открыта: {{window}}. Агент работает с файлами папки задачи.",
 	"features.contextTrim.auto": "Правила и агент",
 	"features.contextTrim.rules": "Только правила",
 	"features.contextTrim.off": "Выключено",

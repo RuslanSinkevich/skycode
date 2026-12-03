@@ -68,6 +68,22 @@ export async function handleGrpcRequest(
 }
 
 /**
+ * [SKYCODE] Методы TaskService, которые работают с задачей активной сессии. Если вкладка на экране
+ * пользователя не совпадает с активной сессией (гонка переключения, голосовой ввод), сначала переключаемся.
+ */
+const TAB_BOUND_TASK_METHODS = new Set([
+	"askResponse",
+	"newTask",
+	"cancelTask",
+	"interruptAndSend",
+	"cancelBackgroundCommand",
+	"taskFeedback",
+	"deleteFromMessage",
+	"retryFromMessage",
+	"resendFromMessage",
+])
+
+/**
  * Handles a gRPC unary request from the webview.
  *
  * Calls the handler using the service and method name, and then posts the result back to the webview.
@@ -80,6 +96,14 @@ async function handleUnaryRequest(
 	try {
 		// Get the service handler from the config
 		const handler = getHandler(request.service, request.method)
+		// [SKYCODE] Запрос к задаче идёт в ту вкладку, которую видел пользователь, а не в ту, что бэкенд считает активной
+		if (request.tab_id && request.service === "skycode.TaskService" && TAB_BOUND_TASK_METHODS.has(request.method)) {
+			const target = (request.message as { sessionId?: string } | undefined)?.sessionId
+			const scoped = target && ["newTask", "askResponse", "cancelTask"].includes(request.method)
+			if (!scoped && controller.sessionManager.activeSessionId !== request.tab_id) {
+				throw new Error("The selected task has changed. Please retry in its tab.")
+			}
+		}
 		// Handle unary request
 		const response = await handler(controller, request.message)
 		// Send response to the webview

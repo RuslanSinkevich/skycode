@@ -66,6 +66,7 @@ message ResendFromMessageRequest {
 
 // Request message for creating a new task
 message NewTaskRequest {
+  optional string session_id = 6;
   Metadata metadata = 1;
   string text = 2;
   repeated string images = 3;
@@ -127,6 +128,8 @@ message TaskItem {
 
 // Request for ask response operation
 message AskResponseRequest {
+  optional string session_id = 7;
+  optional string message_id = 8;
   Metadata metadata = 1;
   string response_type = 2;
   string text = 3;

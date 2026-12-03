@@ -8,7 +8,7 @@ option java_package = "bot.skycode.proto";
 
 message Metadata {}
 
-message EmptyRequest {}
+message EmptyRequest { optional string session_id = 1; }
 
 message Empty {}
 

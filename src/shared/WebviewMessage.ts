@@ -28,6 +28,7 @@ export type GrpcRequest = {
 	message: any // JSON serialized protobuf message
 	request_id: string // For correlating requests and responses
 	is_streaming: boolean // Whether this is a streaming request
+	tab_id?: string // [SKYCODE] Вкладка, которую видел пользователь при отправке (только unary)
 }
 
 export type GrpcCancel = {

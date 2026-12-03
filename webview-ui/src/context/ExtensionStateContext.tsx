@@ -18,6 +18,7 @@ import { Environment } from "../../../src/config"
 import { type ModelInfo, openRouterDefaultModelId, openRouterDefaultModelInfo } from "../../../src/shared/api"
 import type { McpServer, McpViewTab } from "../../../src/shared/mcp"
 import { McpServiceClient, ModelsServiceClient, StateServiceClient, UiServiceClient } from "../services/grpc-client"
+import { setVisibleTabId } from "../services/grpc-client-base"
 
 export interface ExtensionStateContextType extends ExtensionState {
 	didHydrateState: boolean
@@ -136,6 +137,7 @@ export const ExtensionStateContextProvider: React.FC<{
 		customPrompt: undefined,
 		useAutoCondense: false,
 		memoryEnabled: true,
+		contextTrim: "auto",
 		skycodeWebToolsEnabled: { user: true, featureFlag: true },
 		autoCondenseThreshold: undefined,
 		favoritedModelIds: [],
@@ -221,19 +223,25 @@ export const ExtensionStateContextProvider: React.FC<{
 
 	// Subscribe to state updates and UI events using the gRPC streaming API
 	useEffect(() => {
+		let lastRevision = -1
 		// Set up state subscription
 		stateSubscriptionRef.current = StateServiceClient.subscribeToState(EmptyRequest.create({}), {
 			onResponse: (response) => {
 				if (response.stateJson) {
 					try {
 						const stateData = JSON.parse(response.stateJson) as ExtensionState
+						// [SKYCODE] Вкладка на экране — её id уходит с каждым запросом к задаче (grpc-client-base)
+						const revision = stateData.snapshotRevision ?? 0
+						if (revision < lastRevision) return
+						lastRevision = revision
+						setVisibleTabId(stateData.activeTabId)
 						setState((prevState) => {
 							// Versioning logic for autoApprovalSettings
 							const incomingVersion = stateData.autoApprovalSettings?.version ?? 1
 							const currentVersion = prevState.autoApprovalSettings?.version ?? 1
 							const shouldUpdateAutoApproval = incomingVersion > currentVersion
 							// HACK: Preserve skycodeMessages if currentTaskItem is the same
-							if (stateData.currentTaskItem?.id === prevState.currentTaskItem?.id) {
+							if (stateData.activeTabId === prevState.activeTabId && stateData.currentTaskItem?.id && stateData.currentTaskItem.id === prevState.currentTaskItem?.id) {
 								stateData.skycodeMessages = stateData.skycodeMessages?.length
 									? stateData.skycodeMessages
 									: prevState.skycodeMessages
@@ -307,8 +315,8 @@ export const ExtensionStateContextProvider: React.FC<{
 		// throttling React re-renders the whole chat for each token and that is
 		// the main reason long sessions drift to ~50% CPU. We keep the latest
 		// patch per `ts` in a Map and flush them once per animation frame.
-		type PartialPatch = ReturnType<typeof convertProtoToSkycodeMessage>
-		const pendingPatches = new Map<number, PartialPatch>()
+		type PartialPatch = ReturnType<typeof convertProtoToSkycodeMessage> & { sessionId?: string }
+		const pendingPatches = new Map<string, PartialPatch>()
 		let pendingFlushHandle: number | null = null
 		const flushPartials = () => {
 			pendingFlushHandle = null
@@ -318,9 +326,10 @@ export const ExtensionStateContextProvider: React.FC<{
 			setState((prevState) => {
 				let next: typeof prevState.skycodeMessages | null = null
 				for (const partial of batch) {
+					if (partial.sessionId && partial.sessionId !== prevState.activeTabId) continue
 					const arr: typeof prevState.skycodeMessages = next ?? prevState.skycodeMessages
 					const lastIndex = findLastIndex(arr, (msg) => msg.ts === partial.ts)
-					if (lastIndex !== -1) {
+					if (lastIndex !== -1 && !(partial.partial && !arr[lastIndex].partial)) {
 						if (next === null) {
 							next = arr.slice()
 						}
@@ -346,7 +355,7 @@ export const ExtensionStateContextProvider: React.FC<{
 						return
 					}
 					const partialMessage = convertProtoToSkycodeMessage(protoMessage)
-					pendingPatches.set(partialMessage.ts, partialMessage)
+					pendingPatches.set(`${protoMessage.sessionId ?? ""}/${partialMessage.ts}`, { ...partialMessage, sessionId: protoMessage.sessionId })
 					scheduleFlush()
 				} catch (error) {
 					console.error("Failed to process partial message:", error, protoMessage)

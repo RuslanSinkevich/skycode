@@ -1,17 +1,30 @@
 import { SkycodeMessage } from "@shared/ExtensionMessage"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { ChatState } from "../types/chatTypes"
 
 /**
  * Custom hook for managing chat state
  * Handles input values, selection states, and UI state
  */
-export function useChatState(messages: SkycodeMessage[]): ChatState {
+function useTabField<T>(tab: string, initial: T) {
+	const [values, setValues] = useState<Record<string, T>>({})
+	const update = useCallback((action: React.SetStateAction<T>) => {
+		setValues((prev) => {
+			const value = prev[tab] ?? initial
+			const next = typeof action === "function" ? (action as (v: T) => T)(value) : action
+			return { ...prev, [tab]: next }
+		})
+	}, [tab, initial])
+	return [values[tab] ?? initial, update] as const
+}
+const emptyAttachments: string[] = []
+
+export function useChatState(messages: SkycodeMessage[], tab = "default"): ChatState {
 	// Input and selection state
-	const [inputValue, setInputValue] = useState("")
+	const [inputValue, setInputValue] = useTabField(tab, "")
 	const [isTextAreaFocused, setIsTextAreaFocused] = useState(false)
-	const [selectedImages, setSelectedImages] = useState<string[]>([])
-	const [selectedFiles, setSelectedFiles] = useState<string[]>([])
+	const [selectedImages, setSelectedImages] = useTabField(tab, emptyAttachments)
+	const [selectedFiles, setSelectedFiles] = useTabField(tab, emptyAttachments)
 
 	// UI state
 	const [sendingDisabled, setSendingDisabled] = useState(false)
@@ -21,7 +34,7 @@ export function useChatState(messages: SkycodeMessage[]): ChatState {
 	const [expandedRows, setExpandedRows] = useState<Record<number, boolean>>({})
 
 	// Refs
-	const textAreaRef = useRef<HTMLTextAreaElement>(null)
+	const textAreaRef = useMemo(() => ({ current: null as HTMLTextAreaElement | null }), [tab])
 
 	// Derived state
 	const lastMessage = useMemo(() => messages.at(-1), [messages])

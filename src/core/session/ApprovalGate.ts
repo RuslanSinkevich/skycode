@@ -48,7 +48,8 @@ export class ApprovalGate {
 	 *  deleteFromMessage → cancelTask → initTask (fire-and-forget) → webview sends response
 	 *  → but task's ask() hasn't been called yet → response would be dropped.
 	 *  Instead, we queue it and deliver when waitForResponse is called. */
-	private readonly earlyResponses: AskResult[] = []
+	private lastAcceptedAsk?: number
+	private readonly earlyResponses: (AskResult & { askTs?: number })[] = []
 
 	/**
 	 * waitForResponse - заменяет pWaitFor в task.ask().
@@ -71,8 +72,9 @@ export class ApprovalGate {
 		}
 
 		// Check if a response already arrived before we started waiting (race condition fix)
-		if (this.earlyResponses.length > 0) {
-			const early = this.earlyResponses.shift()!
+		const index = this.earlyResponses.findIndex((entry) => entry.askTs === askTs || entry.askTs === undefined)
+		if (index >= 0) {
+			const [early] = this.earlyResponses.splice(index, 1)
 			Logger.log(`[ApprovalGate] Delivering early response for ask ${type} (ts=${askTs}): ${early.response}`)
 			return Promise.resolve(early)
 		}
@@ -109,6 +111,8 @@ export class ApprovalGate {
 		askTs?: number,
 	): boolean {
 		if (askTs !== undefined) {
+			if (this.lastAcceptedAsk === askTs) return false
+			this.lastAcceptedAsk = askTs
 			// Точное совпадение по ID
 			const target = this.pending.get(askTs)
 			if (target) {
@@ -118,7 +122,7 @@ export class ApprovalGate {
 			}
 			// No pending ask for this ts — queue for later
 			Logger.log(`[ApprovalGate] No pending ask for ts=${askTs}, queueing early response`)
-			this.earlyResponses.push({ response, text, images, files })
+			this.earlyResponses.push({ response, text, images, files, askTs })
 			return true
 		}
 

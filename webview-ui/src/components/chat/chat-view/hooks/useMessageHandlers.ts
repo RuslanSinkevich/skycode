@@ -12,7 +12,7 @@ import type { ChatState, MessageHandlers } from "../types/chatTypes"
  * Handles sending messages, button clicks, and task management
  */
 export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatState): MessageHandlers {
-	const { backgroundCommandRunning } = useExtensionState()
+	const { backgroundCommandRunning, currentSessionId } = useExtensionState()
 	const {
 		setInputValue,
 		setSelectedImages,
@@ -35,6 +35,7 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 				if (messages.length === 0) {
 					await TaskServiceClient.newTask(
 						NewTaskRequest.create({
+							sessionId: currentSessionId,
 							text: messageToSend,
 							images,
 							files,
@@ -47,6 +48,8 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 					if (skycodeAsk === "resume_task") {
 						await TaskServiceClient.askResponse(
 							AskResponseRequest.create({
+								sessionId: currentSessionId,
+								approvalId: String(lastMessage?.ts),
 								responseType: "yesButtonClicked",
 								text: messageToSend,
 								images,
@@ -73,6 +76,8 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 							case "condense":
 								await TaskServiceClient.askResponse(
 									AskResponseRequest.create({
+										sessionId: currentSessionId,
+										approvalId: String(lastMessage?.ts),
 										responseType: "messageResponse",
 										text: messageToSend,
 										images,
@@ -88,6 +93,8 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 					// Note: If AI is working, InputSection handles queuing.
 					await TaskServiceClient.askResponse(
 						AskResponseRequest.create({
+							sessionId: currentSessionId,
+							approvalId: String(lastMessage?.ts),
 							responseType: "messageResponse",
 							text: messageToSend,
 							images,
@@ -100,9 +107,9 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 				// Only clear input if message was actually sent.
 				// sendingDisabled is managed by buttonConfig in ActionButtons, not here.
 				if (messageSent) {
-					setInputValue("")
-					setSelectedImages([])
-					setSelectedFiles([])
+					setInputValue((current) => current === text ? "" : current)
+					setSelectedImages((current) => current.filter((v) => !images.includes(v)))
+					setSelectedFiles((current) => current.filter((v) => !files.includes(v)))
 
 					// User just sent something — re-enable auto-scroll for the upcoming response.
 					if ("disableAutoScrollRef" in chatState) {
@@ -111,7 +118,7 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 				}
 			}
 		},
-		[messages.length, skycodeAsk, setInputValue, setSelectedImages, setSelectedFiles, chatState],
+		[currentSessionId, lastMessage?.ts, messages.length, skycodeAsk, setInputValue, setSelectedImages, setSelectedFiles, chatState],
 	)
 
 	// Start a new task
@@ -139,6 +146,8 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 					// For API retry (api_req_failed), always send simple approval without content
 					await TaskServiceClient.askResponse(
 						AskResponseRequest.create({
+							sessionId: currentSessionId,
+							approvalId: String(lastMessage?.ts),
 							responseType: "yesButtonClicked",
 						}),
 					)
@@ -148,6 +157,8 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 					if (hasContent) {
 						await TaskServiceClient.askResponse(
 							AskResponseRequest.create({
+								sessionId: currentSessionId,
+								approvalId: String(lastMessage?.ts),
 								responseType: "yesButtonClicked",
 								text: trimmedInput,
 								images: images,
@@ -157,6 +168,8 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 					} else {
 						await TaskServiceClient.askResponse(
 							AskResponseRequest.create({
+								sessionId: currentSessionId,
+								approvalId: String(lastMessage?.ts),
 								responseType: "yesButtonClicked",
 							}),
 						)
@@ -168,6 +181,8 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 					if (hasContent) {
 						await TaskServiceClient.askResponse(
 							AskResponseRequest.create({
+								sessionId: currentSessionId,
+								approvalId: String(lastMessage?.ts),
 								responseType: "noButtonClicked",
 								text: trimmedInput,
 								images: images,
@@ -177,6 +192,8 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 					} else {
 						await TaskServiceClient.askResponse(
 							AskResponseRequest.create({
+								sessionId: currentSessionId,
+								approvalId: String(lastMessage?.ts),
 								responseType: "noButtonClicked",
 							}),
 						)
@@ -188,6 +205,8 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 					if (hasContent) {
 						await TaskServiceClient.askResponse(
 							AskResponseRequest.create({
+								sessionId: currentSessionId,
+								approvalId: String(lastMessage?.ts),
 								responseType: "yesButtonClicked",
 								text: trimmedInput,
 								images: images,
@@ -197,6 +216,8 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 					} else {
 						await TaskServiceClient.askResponse(
 							AskResponseRequest.create({
+								sessionId: currentSessionId,
+								approvalId: String(lastMessage?.ts),
 								responseType: "yesButtonClicked",
 							}),
 						)
@@ -208,6 +229,7 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 					if (skycodeAsk === "new_task") {
 						await TaskServiceClient.newTask(
 							NewTaskRequest.create({
+							sessionId: currentSessionId,
 								text: lastMessage?.text,
 								images: [],
 								files: [],
@@ -222,7 +244,7 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 					if (backgroundCommandRunning) {
 						await TaskServiceClient.cancelBackgroundCommand(EmptyRequest.create({}))
 					} else {
-						await TaskServiceClient.cancelTask(EmptyRequest.create({}))
+						await TaskServiceClient.cancelTask(EmptyRequest.create({ sessionId: currentSessionId }))
 					}
 					// Clear any pending state that might interfere with resume
 					setSendingDisabled(false)
@@ -245,6 +267,7 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 			}
 		},
 		[
+			currentSessionId,
 			skycodeAsk,
 			lastMessage,
 			messages,

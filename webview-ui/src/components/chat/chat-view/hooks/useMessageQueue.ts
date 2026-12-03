@@ -15,6 +15,7 @@ export interface QueuedMessage {
 export interface MessageQueueState {
 	queue: QueuedMessage[]
 	selectedIndex: number
+	sendingId?: string
 }
 
 export interface MessageQueueActions {
@@ -112,14 +113,17 @@ export function useMessageQueue(_messages: SkycodeMessage[], skycodeAsk: string 
 
 	const [queues, setQueues] = useState<QueuesByTab>(() => loadPersistedQueues())
 	const [selectedIndex, setSelectedIndex] = useState(0)
-	const sendingRef = useRef(false) // prevent double-send (auto-effect and sendNow share it)
+	const sendingRef = useRef(new Set<string>())
+	const [inFlight, setInFlight] = useState<Record<string, string>>({})
 	const lastSendNowRef = useRef(0)
 	// [SKYCODE] Актуальные значения для колбэков без устаревших замыканий
 	const queuesRef = useRef(queues)
 	const tabIdRef = useRef(tabId)
-	const askRef = useRef(skycodeAsk)
+	const askTs = _messages.at(-1)?.ts
+	const partial = _messages.at(-1)?.partial === true
+
 	tabIdRef.current = tabId
-	askRef.current = skycodeAsk
+
 
 	const queue = queues[tabId] ?? EMPTY_QUEUE
 
@@ -139,7 +143,6 @@ export function useMessageQueue(_messages: SkycodeMessage[], skycodeAsk: string 
 
 	// Persist whenever the queues change
 	useEffect(() => {
-		queuesRef.current = queues
 		persistQueues(queues)
 	}, [queues])
 
@@ -171,7 +174,7 @@ export function useMessageQueue(_messages: SkycodeMessage[], skycodeAsk: string 
 	// Add message to queue
 	const addToQueue = useCallback(
 		(text: string, images: string[], files: string[]) => {
-			updateQueue(tabIdRef.current, (prev) => [
+			updateQueue(tabId, (prev) => [
 				...prev,
 				{
 					id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
@@ -181,71 +184,55 @@ export function useMessageQueue(_messages: SkycodeMessage[], skycodeAsk: string 
 				},
 			])
 		},
-		[updateQueue],
+		[tabId, updateQueue],
 	)
 
-	// [→] Send now - interrupt AI and force-send first queued message
-	const sendNow = useCallback(async () => {
-		const now = Date.now()
-		// [SKYCODE] Дебаунс: два Enter подряд -> одна отправка
-		if (now - lastSendNowRef.current < SEND_NOW_DEBOUNCE_MS || sendingRef.current) {
-			return
-		}
-		const currentTab = tabIdRef.current
-		const firstMessage = (queuesRef.current[currentTab] ?? EMPTY_QUEUE)[0]
-		if (!firstMessage) {
-			return
-		}
-		lastSendNowRef.current = now
-
-		const currentAsk = askRef.current
-		if (!currentAsk) {
-			// AI is working — cancel first and keep message in queue.
-			// It will be auto-sent by the skycodeAsk effect as soon as ask state appears.
-			console.log("[MessageQueue] sendNow - cancelling AI, then forcing send:", firstMessage.text)
-			try {
-				await TaskServiceClient.cancelTask(EmptyRequest.create({}))
-			} catch (err) {
-				console.error("[MessageQueue] cancelTask failed:", err)
-			}
-			return
-		}
-
-		// ask state already exists: send immediately and remove from queue
-		sendingRef.current = true
-		updateQueue(currentTab, (prev) => prev.slice(1))
-		setSelectedIndex(0)
-
-		// Send as askResponse (works for both "AI waiting" and "just cancelled" states)
-		const responseType = getResponseType(currentAsk)
-		console.log("[MessageQueue] sendNow - askResponse:", firstMessage.text, "responseType:", responseType)
-
+	const lastAttempt = useRef(new Map<string, string>())
+	const deliver = useCallback(async (target: string, message: QueuedMessage, ask: string, ts: number) => {
+		if (sendingRef.current.has(target)) return
+		sendingRef.current.add(target)
+		lastAttempt.current.set(target, String(ts))
+		setInFlight((prev) => ({ ...prev, [target]: message.id }))
 		try {
-			await TaskServiceClient.askResponse(
-				AskResponseRequest.create({
-					responseType,
-					text: firstMessage.text,
-					images: firstMessage.images,
-					files: firstMessage.files,
-				}),
-			)
-		} catch (err) {
-			console.error("[MessageQueue] sendNow askResponse failed, trying newTask:", err)
-			// Fallback: start as new task if askResponse fails
-			try {
-				await TaskServiceClient.newTask(
-					NewTaskRequest.create({
-						text: firstMessage.text,
-						images: firstMessage.images,
-					}),
-				)
-			} catch (err2) {
-				console.error("[MessageQueue] sendNow newTask also failed:", err2)
-			}
+			await TaskServiceClient.askResponse(AskResponseRequest.create({
+				messageId: message.id, sessionId: target, approvalId: String(ts), responseType: getResponseType(ask),
+				text: message.text, images: message.images, files: message.files,
+			}))
+			updateQueue(target, (prev) => prev.filter((item) => item.id !== message.id))
+			setSelectedIndex(0)
+		} catch (error) {
+			console.error("[MessageQueue] Delivery failed; keeping queued message", error)
 		} finally {
-			sendingRef.current = false
+			sendingRef.current.delete(target)
+			setInFlight((prev) => { const next = { ...prev }; delete next[target]; return next })
 		}
 	}, [updateQueue])
+
+	const sendNow = useCallback(async () => {
+		const target = tabId
+		const first = queuesRef.current[target]?.[0]
+		if (!first || sendingRef.current.has(target) || Date.now() - lastSendNowRef.current < SEND_NOW_DEBOUNCE_MS) return
+		lastSendNowRef.current = Date.now()
+		if (_messages.length === 0) {
+			sendingRef.current.add(target)
+			try {
+				await TaskServiceClient.newTask(NewTaskRequest.create({sessionId: target, text: first.text, images: first.images, files: first.files}))
+				updateQueue(target, (prev) => prev.filter((m) => m.id !== first.id))
+			} catch (err) {
+				console.error("[MessageQueue] Could not resume queued input", err)
+			} finally {
+				sendingRef.current.delete(target)
+			}
+		} else if (skycodeAsk && !partial && askTs !== undefined) {
+			await deliver(target, first, skycodeAsk, askTs)
+		} else {
+			try {
+				await TaskServiceClient.cancelTask(EmptyRequest.create({ sessionId: target }))
+			} catch (error) {
+				console.error("[MessageQueue] Interrupt failed", error)
+			}
+		}
+	}, [tabId, skycodeAsk, partial, askTs, deliver, _messages.length, updateQueue])
 
 	// Remove selected message
 	const removeSelected = useCallback(() => {
@@ -274,42 +261,16 @@ export function useMessageQueue(_messages: SkycodeMessage[], skycodeAsk: string 
 	// IMPORTANT: We must wait for the ask message to be fully complete (partial === false/undefined).
 	// During streaming, ask messages arrive as partial=true first (e.g. followup question being typed),
 	// and we must NOT consume the queue until the AI has fully finished writing its response.
-	const lastMessage = _messages.at(-1)
-	const isLastMessagePartial = lastMessage?.partial === true
-
 	useEffect(() => {
-		if (!skycodeAsk || !IDLE_ASKS.has(skycodeAsk) || queue.length === 0 || sendingRef.current || isLastMessagePartial) {
-			return
+		if (queue[0] && skycodeAsk && IDLE_ASKS.has(skycodeAsk) && !partial && askTs !== undefined &&
+			lastAttempt.current.get(tabId) !== String(askTs)) {
+			void deliver(tabId, queue[0], skycodeAsk, askTs)
 		}
-
-		// idle ask appeared, message is complete, and the active tab has queued messages - send first one
-		sendingRef.current = true
-		const firstMessage = queue[0]
-		const sendTab = tabId
-
-		const responseType = getResponseType(skycodeAsk)
-		// allow-any-unicode-next-line
-		console.log("[MessageQueue] skycodeAsk:", skycodeAsk, "→ auto-sending:", firstMessage.text, "responseType:", responseType)
-
-		updateQueue(sendTab, (prev) => prev.slice(1))
-		setSelectedIndex(0)
-
-		TaskServiceClient.askResponse(
-			AskResponseRequest.create({
-				responseType,
-				text: firstMessage.text,
-				images: firstMessage.images,
-				files: firstMessage.files,
-			}),
-		)
-			.catch((err) => console.error("[MessageQueue] auto-send failed:", err))
-			.finally(() => {
-				sendingRef.current = false
-			})
-	}, [skycodeAsk, queue, tabId, isLastMessagePartial, updateQueue])
+	}, [queue, tabId, skycodeAsk, partial, askTs, deliver])
 
 	return {
 		queue,
+		sendingId: inFlight[tabId],
 		selectedIndex,
 		addToQueue,
 		sendNow,

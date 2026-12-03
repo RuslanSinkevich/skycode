@@ -9,6 +9,7 @@ import { Controller } from ".."
  * @returns Empty response
  */
 export async function newTask(controller: Controller, request: NewTaskRequest): Promise<String> {
-	const taskId = await controller.initTask(request.text, request.images, request.files)
+	if (request.sessionId && !controller.sessionManager.get(request.sessionId)) throw new Error("Session closed")
+	const taskId = await controller.initTask(request.text, request.images, request.files, undefined, { sessionId: request.sessionId })
 	return String.create({ value: taskId || "" })
 }

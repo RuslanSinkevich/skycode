@@ -29,6 +29,7 @@ import {
 } from "./chat-text-area/ChatTextArea.styles"
 import ModeSwitcher from "./chat-text-area/ModeSwitcher"
 import { ContextRing } from "./context-ring/ContextRing"
+import ProjectBadge from "./ProjectBadge"
 import { useChatAttachments } from "./chat-text-area/useChatAttachments"
 import { useInputHandlers } from "./chat-text-area/useInputHandlers"
 import { useModelSelector } from "./chat-text-area/useModelSelector"
@@ -719,6 +720,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 								</ModelPickerModal>
 								{/* [SKYCODE] Кольцо — сразу за названием модели, а не у переключателя режимов */}
 								<ContextRing isAiWorking={isAiWorking} />
+								<ProjectBadge />
 							</ModelContainer>
 						</ButtonGroup>
 					</div>

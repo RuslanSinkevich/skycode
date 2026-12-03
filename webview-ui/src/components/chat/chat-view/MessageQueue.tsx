@@ -1,9 +1,10 @@
-import { ArrowRight, Trash2, X } from "lucide-react"
+import { ArrowRight, LoaderCircle, Trash2, X } from "lucide-react"
 import React from "react"
 import { useI18n } from "@/i18n"
 import type { QueuedMessage } from "./hooks/useMessageQueue"
 
 interface MessageQueueProps {
+	sendingId?: string
 	queue: QueuedMessage[]
 	selectedIndex: number
 	onSendNow: () => void
@@ -15,6 +16,7 @@ interface MessageQueueProps {
 }
 
 export const MessageQueue: React.FC<MessageQueueProps> = ({
+	sendingId,
 	queue,
 	selectedIndex,
 	onSendNow,
@@ -58,11 +60,12 @@ export const MessageQueue: React.FC<MessageQueueProps> = ({
 				{queue.map((msg, index) => (
 					<div
 						className={`message-queue-item ${index === selectedIndex ? "selected" : ""}`}
+						aria-busy={sendingId === msg.id}
 						key={msg.id}
 						onClick={() => onSelectItem(index)}>
 						<span className="message-queue-indicator">
 							{/* allow-any-unicode-next-line */}
-							{index === selectedIndex ? "›" : " "}
+							{msg.id === sendingId ? <LoaderCircle className="animate-spin" size={12} /> : index === selectedIndex ? "›" : " "}
 						</span>
 						<span className="message-queue-text">
 							{msg.text.length > 50 ? msg.text.substring(0, 50) + "..." : msg.text}

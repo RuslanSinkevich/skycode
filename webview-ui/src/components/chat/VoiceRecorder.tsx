@@ -24,6 +24,8 @@ interface VoiceRecorderProps {
 	stopRef?: React.MutableRefObject<(() => Promise<void>) | null>
 }
 
+let previousRecordingFinished: Promise<void> = Promise.resolve()
+
 const MAX_DURATION = 5 * 60 // 5 minutes
 
 /**
@@ -60,6 +62,9 @@ const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
 	const onLiveTextRef = useRef(onLiveText)
 	onLiveTextRef.current = onLiveText
 
+	const recordingOwned = useRef(false)
+	const startPending = useRef<Promise<unknown> | null>(null)
+	const disposed = useRef(false)
 	const stopLiveSubscription = useCallback(() => {
 		liveSubscriptionRef.current?.()
 		liveSubscriptionRef.current = null
@@ -116,6 +121,8 @@ const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
 		setRecordingDuration(0)
 
 		try {
+			await previousRecordingFinished
+			if (disposed.current) return
 			if (liveMode) {
 				// Подписываемся до старта записи, чтобы не пропустить первые обновления
 				onLiveStart?.()
@@ -146,7 +153,10 @@ const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
 					onComplete: () => {},
 				})
 			}
-			const response = await DictationServiceClient.startRecording(EmptyRequest.create({}))
+			const start = DictationServiceClient.startRecording(EmptyRequest.create({}))
+			startPending.current = start
+			const response = await start
+			recordingOwned.current = response.success
 			if (!response.success) {
 				liveActiveRef.current = false
 				stopLiveSubscription()
@@ -166,7 +176,8 @@ const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
 	}, [disabled, state, error, t, liveMode, onLiveStart, onProcessingStateChange, stopLiveSubscription])
 
 	const handleStop = useCallback(async () => {
-		if (state !== "recording") { return }
+		if (!recordingOwned.current) return
+		recordingOwned.current = false
 
 		setState("transcribing")
 		// Для живого текста не дописываем "[Transcribing...]" в поле: превью уже в нём
@@ -245,10 +256,14 @@ const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
 		}
 	}, [stopRef, handleStop])
 
+	const finishRecording = useRef(handleStop)
+	finishRecording.current = handleStop
+
 	const _handleCancel = useCallback(async () => {
 		if (state !== "recording") { return }
 
 		try {
+			recordingOwned.current = false
 			await DictationServiceClient.cancelRecording(EmptyRequest.create({}))
 		} catch {}
 
@@ -262,16 +277,15 @@ const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
 		onProcessingStateChange?.(false)
 	}, [state, onProcessingStateChange, stopLiveSubscription])
 
-	// Cleanup on unmount
+	// A tab switch finishes the old recording against its original draft.
 	useEffect(() => {
+		disposed.current = false
 		return () => {
-			if (pollingRef.current) { clearInterval(pollingRef.current) }
-			// GigaAM: не оставляем запись и подписку висеть, если компонент закрыли посреди диктовки
-			if (liveActiveRef.current) {
-				liveActiveRef.current = false
-				liveSubscriptionRef.current?.()
-				liveSubscriptionRef.current = null
-				DictationServiceClient.cancelRecording(EmptyRequest.create({})).catch(() => {})
+			disposed.current = true
+			if (pollingRef.current) clearInterval(pollingRef.current)
+			liveSubscriptionRef.current?.()
+			if (startPending.current) {
+				previousRecordingFinished = startPending.current.then(() => finishRecording.current()).catch(() => {})
 			}
 		}
 	}, [])

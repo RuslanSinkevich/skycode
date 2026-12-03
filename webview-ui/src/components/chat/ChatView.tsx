@@ -47,12 +47,18 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 		currentFocusChainChecklist,
 		hooksEnabled,
 		currentSessionId,
+		tabs,
 	} = useExtensionState()
 
 	// Шторка истории: открывается кнопкой в полосе вкладок и ссылкой «Показать все» на стартовом экране
 	const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false)
 	const closeHistoryDrawer = useCallback(() => setHistoryDrawerOpen(false), [])
 	// --- NEW: Session-based state (pipeline architecture) ---
+	const [pendingTab, setPendingTab] = useState<string>()
+	const switching = !!pendingTab && pendingTab !== currentSessionId
+	useEffect(() => {
+		if (pendingTab && (pendingTab === currentSessionId || !tabs?.some((tab) => tab.id === pendingTab))) setPendingTab(undefined)
+	}, [pendingTab, currentSessionId, tabs])
 	const session = useSession(currentSessionId ?? null)
 
 	const task = useMemo(() => messages.at(0), [messages]) // leaving this less safe version here since if the first message is not a task, then the extension is in a bad state and needs to be debugged (see Skycode.abort)
@@ -64,7 +70,7 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 	const { modifiedMessages, visibleMessages, turns } = selectHistory(messages, !!hooksEnabled, taskTurnMessage)
 
 	// Use custom hooks for state management
-	const chatState = useChatState(messages)
+	const chatState = useChatState(messages, currentSessionId)
 	const {
 		setInputValue,
 		selectedImages,
@@ -78,37 +84,8 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 		textAreaRef,
 	} = chatState
 
-	// AI is "working" - heuristic based on message state.
-	// Conservative: only return true when we KNOW the stream is alive.
-	// Returning true while AI is actually idle (no partial, no api_req, no ask)
-	// causes messages to be silently queued for an event that never arrives —
-	// users perceive it as "extension reloaded, my message vanished".
-	// NOTE: session.isWorking disabled — session infra is Step 1 (adapter),
-	// frontend subscribes AFTER backend emits "running", so it always misses the event.
-	const isAiWorking = useMemo(() => {
-		if (messages.length <= 1) {
-			return false
-		}
-		const lastMessage = messages.at(-1)
-		if (!lastMessage) {
-			return false
-		}
-		// Streaming partial message → definitely working
-		if (lastMessage.partial === true) {
-			return true
-		}
-		// Inflight API request (latest api_req_started without finished marker)
-		if (lastMessage.type === "say" && lastMessage.say === "api_req_started") {
-			return true
-		}
-		// AI is asking for input → it's NOT working, it's waiting for user
-		if (chatState.skycodeAsk) {
-			return false
-		}
-		// Tool/text/etc. finalized and no ask → AI finished the turn.
-		// Treat as idle so the input box can send directly instead of silently queuing.
-		return false
-	}, [messages, chatState.skycodeAsk])
+	const isAiWorking = messages.length > 0 && (!chatState.skycodeAsk || messages.at(-1)?.partial === true)
+
 
 	// [SKYCODE] Копируется ровно видимый текст, без перевода в Markdown (раньше в буфер
 	// попадали __жирный__, обратные кавычки и прочая разметка, которой на экране нет)
@@ -236,7 +213,7 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 		)
 
 		return cleanup
-	}, [])
+	}, [setInputValue, textAreaRef])
 
 	useMount(() => {
 		// NOTE: the vscode window needs to be focused for this to work
@@ -320,8 +297,8 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 		<ChatLayout isHidden={isHidden}>
 			<div className="flex flex-col flex-1 overflow-hidden">
 				{showNavbar && <Navbar />}
-				<TabStrip onToggleHistory={() => setHistoryDrawerOpen((open) => !open)} />
-				{task ? (
+				<TabStrip pendingTab={pendingTab} onPendingTab={setPendingTab} onToggleHistory={() => setHistoryDrawerOpen((open) => !open)} />
+				{switching ? null : task ? (
 					<TaskSection lastProgressMessageText={lastProgressMessageText} />
 				) : (
 					<WelcomeSection
@@ -329,7 +306,7 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 						taskHistory={taskHistory}
 					/>
 				)}
-				{task && (
+				{!switching && task && (
 					<MessagesArea
 						chatState={chatState}
 						messageHandlers={messageHandlers}
@@ -340,7 +317,7 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 					/>
 				)}
 			</div>
-			<footer className="bg-(--vscode-sidebar-background)" style={{ gridRow: "2" }}>
+			<footer aria-busy={switching} className="bg-(--vscode-sidebar-background)" style={{ gridRow: "2", visibility: switching ? "hidden" : undefined }}>
 				<PendingChangesBar />
 				<ApprovalBar
 					approvals={session.approvals}
@@ -360,6 +337,7 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 					task={task}
 				/>
 				<MessageQueue
+					sendingId={messageQueue.sendingId}
 					inputEmpty={chatState.inputValue.trim().length === 0}
 					onClearQueue={messageQueue.clearQueue}
 					onRemoveSelected={messageQueue.removeSelected}
@@ -368,7 +346,7 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 					queue={messageQueue.queue}
 					selectedIndex={messageQueue.selectedIndex}
 				/>
-				<InputSection
+				<InputSection key={currentSessionId ?? "default"}
 					chatState={chatState}
 					isAiWorking={isAiWorking}
 					messageHandlers={messageHandlers}
