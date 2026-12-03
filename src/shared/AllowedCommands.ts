@@ -10,7 +10,7 @@ import type { AutoApprovalSettings } from "./AutoApprovalSettings"
  *
  * Wildcards are safe here because {@link findAllowedCommandPattern} refuses to
  * auto-approve a command that chains or redirects (`&&`, `|`, `>`, `$(`, …)
- * unless the pattern itself asks for it.
+ * even when a saved pattern contains that syntax.
  */
 export const DEFAULT_ALLOWED_COMMAND_PATTERNS: string[] = [
 	// git — inspection only
@@ -51,7 +51,25 @@ export const DEFAULT_ALLOWED_COMMAND_PATTERNS: string[] = [
  * Shell syntax that turns one command into several, or sends output somewhere:
  * `a && b`, `a | b`, `a > file`, `$(a)`, backticks, `a; b`.
  */
-const SHELL_CONTROL_SYNTAX = /[|&;<>`]|\$\(/
+// Accept only literal words and quoted paths. Unknown shell syntax requires review.
+const SIMPLE_COMMAND = /^[A-Za-z][\w.-]*(?:[ \t]+(?:[\w./:@=,+\\-]+|"[\w ./@:,+\\-]+"|'[\w ./@:,+\\-]+'))*$/
+const CONTROL_WORD = /^(?:if|else|switch|for|foreach|while|do|until|function|try|catch|return|call|start|exec|source)(?:\s|$)/i
+
+export function simpleCommand(command: string): string | undefined {
+	const simple = command.trim().replace(/[ \t]+2>&1$/, "")
+	return SIMPLE_COMMAND.test(simple) && !CONTROL_WORD.test(simple) ? simple : undefined
+}
+
+export function commandApprovalPrefix(command: string): string | undefined {
+	const simple = simpleCommand(command)
+	if (!simple) return undefined
+	const [program, sub, script] = simple.split(/[ \t]+/)
+	if (/^(test-path|pwd)$/i.test(program)) return program
+	if (program === "npm" && sub === "run" && script && /^[\w][\w:.-]*$/.test(script)) {
+		return [program, sub, script].join(" ")
+	}
+	return undefined
+}
 
 /**
  * Wildcard match for a whitelist pattern: `*` is any sequence, `?` is one
@@ -80,25 +98,9 @@ export function getEffectiveAllowedCommandPatterns(actions: AutoApprovalSettings
 	return [...defaults, ...(actions.allowedCommandPatterns ?? [])]
 }
 
-/**
- * The pattern that auto-approves this command, if any.
- *
- * A command that chains or redirects is never approved by a plain pattern:
- * `git log *` must not wave through `git log && rm -rf /`. A pattern that
- * contains such syntax itself is taken as deliberate and still matches.
- */
+/** Match only a single literal invocation, including for previously saved patterns. */
 export function findAllowedCommandPattern(command: string, patterns: string[]): string | undefined {
-	const trimmed = command.trim()
-	if (trimmed.length === 0) {
-		return undefined
-	}
-
-	const commandChains = SHELL_CONTROL_SYNTAX.test(trimmed)
-
-	return patterns.find((pattern) => {
-		if (commandChains && !SHELL_CONTROL_SYNTAX.test(pattern)) {
-			return false
-		}
-		return matchesCommandPattern(trimmed, pattern)
-	})
+	const simple = simpleCommand(command)
+	if (!simple) return undefined
+	return patterns.find((pattern) => matchesCommandPattern(simple, pattern) || matchesCommandPattern(command.trim(), pattern))
 }

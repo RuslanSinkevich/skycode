@@ -9,7 +9,7 @@ import type { IFullyManagedTool } from "../ToolExecutorCoordinator"
 import type { ToolValidator } from "../ToolValidator"
 import type { TaskConfig } from "../types/TaskConfig"
 import type { StronglyTypedUIHelpers } from "../types/UIHelpers"
-import { findAllowedCommandPattern, getEffectiveAllowedCommandPatterns } from "@shared/AllowedCommands"
+import { findAllowedCommandPattern, getEffectiveAllowedCommandPatterns, simpleCommand } from "@shared/AllowedCommands"
 import { applyModelContentFixes } from "../utils/ModelContentProcessor"
 import { showNotificationForApproval } from "../../utils"
 import { ToolResultUtils } from "../utils/ToolResultUtils"
@@ -141,12 +141,12 @@ export class ExecuteCommandToolHandler implements IFullyManagedTool {
 			// [SKYCODE] «Всё, кроме опасного»: пропускаем и незнакомые команды, спрашиваем только
 			// про те, что в чёрном списке, с опасным флагом или с перенаправлением вывода.
 			const safety = new CommandSafetyClassifier().classify(actualCommand)
-			didAutoApprove = safety.safety !== "unsafe"
+			didAutoApprove = !!simpleCommand(actualCommand) && safety.safety !== "unsafe"
 		} else if (executeSafeCommands) {
 			// Check if the command is safe (read-only)
 			const classifier = new CommandSafetyClassifier()
 			const safety = classifier.classify(actualCommand)
-			didAutoApprove = safety.safety === "safe"
+			didAutoApprove = !!simpleCommand(actualCommand) && safety.safety === "safe"
 		}
 
 		// [SKYCODE] Whitelist: built-in safe commands plus the ones the user added

@@ -1,3 +1,4 @@
+import { commandApprovalPrefix } from "@shared/AllowedCommands"
 import { COMMAND_OUTPUT_STRING } from "@shared/combineCommandSequences"
 import type { SkycodeMessage } from "@shared/ExtensionMessage"
 import type { Mode } from "@shared/storage/types"
@@ -107,14 +108,13 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
 		return command.length > 0 ? command : undefined
 	}, [lastMessage])
 
-	const isAlreadyAllowed = pendingCommand
-		? (autoApprovalSettings.actions.allowedCommandPatterns ?? []).includes(pendingCommand)
-		: false
+	const rule = pendingCommand ? commandApprovalPrefix(pendingCommand) : undefined
+	const isAlreadyAllowed = !!rule && [rule, rule + " *"].every((p) => autoApprovalSettings.actions.allowedCommandPatterns?.includes(p))
 
 	// Add the command to the allowed list and run it in one click.
 	const handleAlwaysAllow = useCallback(
 		async (action: ButtonActionType) => {
-			if (!pendingCommand || isProcessing) {
+			if (!rule || !pendingCommand || isProcessing) {
 				return
 			}
 			try {
@@ -125,7 +125,7 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
 						version: (autoApprovalSettings.version ?? 1) + 1,
 						actions: {
 							...autoApprovalSettings.actions,
-							allowedCommandPatterns: [...patterns, pendingCommand],
+							allowedCommandPatterns: Array.from(new Set([...patterns, rule, rule + " *"])),
 						},
 					})
 				}
@@ -139,6 +139,7 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
 			handleActionClick,
 			inputValue,
 			isAlreadyAllowed,
+			rule,
 			isProcessing,
 			pendingCommand,
 			selectedFiles,
@@ -204,6 +205,9 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
 	return (
 		<div className="flex flex-col px-3.5" style={{ opacity }}>
 			{/* [SKYCODE] Что делает команда — пояснение модели прямо в окне разрешения */}
+			{pendingCommand && (
+				<pre className="mb-1 max-h-32 overflow-auto whitespace-pre-wrap break-all select-text">{pendingCommand}</pre>
+			)}
 			{pendingCommand && pendingCommandExplanation?.command === pendingCommand && (
 				<div
 					className="mb-1.5 px-2 py-1 rounded-sm text-xs whitespace-pre-wrap break-words"
@@ -234,7 +238,7 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
 				)}
 			</div>
 			{/* [SKYCODE] Approve and remember: puts the command into Settings → Terminal → Allowed commands */}
-			{pendingCommand && primaryAction && (
+			{rule && primaryAction && (
 				<button
 					className="mt-1.5 flex items-center gap-1.5 bg-transparent border-0 p-0 text-xs text-(--vscode-textLink-foreground) cursor-pointer hover:underline disabled:opacity-50 disabled:cursor-default"
 					data-testid="always-allow-command-button"
@@ -246,7 +250,7 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
 					<span className="truncate">
 						{isAlreadyAllowed ? t("button.alwaysAllowCommandAlready") : t("button.alwaysAllowCommand")}
 					</span>
-					<code className="truncate opacity-70">{pendingCommand}</code>
+					<code className="truncate opacity-70">{rule} *</code>
 				</button>
 			)}
 		</div>
