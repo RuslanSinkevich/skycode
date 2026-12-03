@@ -1,8 +1,4 @@
-import { combineApiRequests } from "@shared/combineApiRequests"
-import { combineCommandSequences } from "@shared/combineCommandSequences"
-import { combineErrorRetryMessages } from "@shared/combineErrorRetryMessages"
-import { combineHookSequences } from "@shared/combineHookSequences"
-import type { SkycodeMessage } from "@shared/ExtensionMessage"
+import { createChatHistorySelector } from "./chat-view/utils/chatHistorySelector"
 import { BooleanRequest } from "@shared/proto/skycode/common"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useMount } from "react-use"
@@ -18,10 +14,6 @@ import {
 	ApprovalBar,
 	CHAT_CONSTANTS,
 	ChatLayout,
-	filterVisibleMessages,
-	groupByTurns,
-	groupLowStakesTools,
-	groupMessages,
 	InputSection,
 	MessagesArea,
 	TaskSection,
@@ -68,13 +60,8 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 	// (статистика удалённых запросов и т.п.) не должна показываться вместо текста задачи
 	const taskTurnMessage = task?.type === "say" && (task.say === "text" || task.say === "task") ? task : undefined
 
-	// isAiWorking defined below after chatState is created
-	const modifiedMessages = useMemo(() => {
-		const slicedMessages = messages.slice(1)
-		// Only combine hook sequences if hooks are enabled
-		const withHooks = hooksEnabled ? combineHookSequences(slicedMessages) : slicedMessages
-		return combineErrorRetryMessages(combineApiRequests(combineCommandSequences(withHooks)))
-	}, [messages, hooksEnabled])
+	const selectHistory = useMemo(createChatHistorySelector, [])
+	const { modifiedMessages, visibleMessages, turns } = selectHistory(messages, !!hooksEnabled, taskTurnMessage)
 
 	// Use custom hooks for state management
 	const chatState = useChatState(messages)
@@ -299,23 +286,9 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 		}
 	}, [task, isHidden])
 
-	const visibleMessages = useMemo(() => {
-		const filtered = filterVisibleMessages(modifiedMessages)
-		if (messageQueue.queue.length === 0) {
-			return filtered
-		}
-		const phantoms: SkycodeMessage[] = messageQueue.queue.map((qm) => ({
-			ts: Number(qm.id.split("-")[0]) || Date.now(),
-			type: "say",
-			say: "user_feedback" as const,
-			text: qm.text,
-			images: qm.images,
-			files: qm.files,
-			partial: false,
-			pending: true,
-		}))
-		return [...filtered, ...phantoms]
-	}, [modifiedMessages, messageQueue.queue])
+	// [SKYCODE] Сообщения из очереди в ленту не попадают: их видно в панели «В очереди», а в ленте
+	// такое сообщение открывало новый ход и уводило текущую работу агента за верхний край.
+	// В ленте оно появится, когда агент его получит.
 
 	const lastProgressMessageText = useMemo(() => {
 		// First check if we have a current focus chain list from the extension state
@@ -328,13 +301,6 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 		return lastProgressMessage?.text
 	}, [modifiedMessages, currentFocusChainChecklist])
 
-	const groupedMessages = useMemo(() => {
-		return groupLowStakesTools(groupMessages(visibleMessages))
-	}, [visibleMessages])
-
-	const turns = useMemo(() => {
-		return groupByTurns(groupedMessages, taskTurnMessage)
-	}, [groupedMessages, taskTurnMessage])
 
 	// Use scroll behavior hook
 	const scrollBehavior = useScrollBehavior(messages, visibleMessages, turns, expandedRows, setExpandedRows)
