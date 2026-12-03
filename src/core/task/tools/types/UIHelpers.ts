@@ -56,7 +56,7 @@ export function createUIHelpers(config: TaskConfig): StronglyTypedUIHelpers {
 			return response === "yesButtonClicked"
 		},
 		showNotificationIfEnabled: (message: string) => {
-			showNotificationForApproval(message, config.autoApprovalSettings.enableNotifications)
+			showNotificationForApproval(message, config.autoApprovalSettings.enableNotifications, config.taskId)
 		},
 		getConfig: () => config,
 	}

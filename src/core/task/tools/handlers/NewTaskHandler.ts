@@ -38,6 +38,7 @@ export class NewTaskHandler implements IToolHandler, IPartialBlockHandler {
 		// Show notification if enabled
 		if (config.autoApprovalSettings.enableNotifications) {
 			showSystemNotification({
+				taskId: config.taskId,
 				subtitle: "Skycode wants to start a new task...",
 				message: `Skycode is suggesting to start a new task with: ${context}`,
 			})

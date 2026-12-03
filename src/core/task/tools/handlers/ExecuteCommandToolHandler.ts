@@ -164,7 +164,7 @@ export class ExecuteCommandToolHandler implements IFullyManagedTool {
 			// Manual approval: ask user
 			showNotificationForApproval(
 				`Skycode wants to execute: ${actualCommand}`,
-				config.autoApprovalSettings.enableNotifications,
+				config.autoApprovalSettings.enableNotifications, config.taskId
 			)
 			await config.callbacks.removeLastPartialMessageIfExistsWithType("say", "command")
 			const didApprove = await ToolResultUtils.askApprovalAndPushFeedback("command", actualCommand, config)
@@ -191,6 +191,7 @@ export class ExecuteCommandToolHandler implements IFullyManagedTool {
 		if (didAutoApprove && config.autoApprovalSettings.enableNotifications) {
 			timeoutId = setTimeout(() => {
 				showSystemNotification({
+					taskId: config.taskId,
 					subtitle: "Command is still running",
 					message: "An auto-approved command has been running for 30s, and may need your attention.",
 				})

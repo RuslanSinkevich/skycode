@@ -2552,6 +2552,7 @@ export class Task {
 			const autoApprovalSettings = this.stateManager.getGlobalSettingsKey("autoApprovalSettings")
 			if (autoApprovalSettings.enableNotifications) {
 				showSystemNotification({
+					taskId: this.taskId,
 					subtitle: "Error",
 					message: "Skycode is having trouble. Would you like to continue the task?",
 				})

@@ -79,7 +79,7 @@ export class AccessMcpResourceHandler implements IFullyManagedTool {
 			const notificationMessage = `Skycode wants to access ${uri || "unknown resource"} on ${server_name || "unknown server"}`
 
 			// Show notification
-			showNotificationForApproval(notificationMessage, config.autoApprovalSettings.enableNotifications)
+			showNotificationForApproval(notificationMessage, config.autoApprovalSettings.enableNotifications, config.taskId)
 
 			await config.callbacks.removeLastPartialMessageIfExistsWithType("say", "use_mcp_server")
 

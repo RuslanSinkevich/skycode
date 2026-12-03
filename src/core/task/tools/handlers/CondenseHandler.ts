@@ -33,6 +33,7 @@ export class CondenseHandler implements IToolHandler, IPartialBlockHandler {
 		// Show notification if enabled
 		if (config.autoApprovalSettings.enableNotifications) {
 			showSystemNotification({
+				taskId: config.taskId,
 				subtitle: "Skycode wants to condense the conversation...",
 				message: `Skycode is suggesting to condense your conversation with: ${context}`,
 			})

@@ -22,7 +22,7 @@ import { HostProvider } from "@/hosts/host-provider"
 import { vscodeHostBridgeClient } from "@/hosts/vscode/hostbridge/client/host-grpc-client"
 import { readTextFromClipboard, writeTextToClipboard } from "@/utils/env"
 import { initialize, tearDown } from "./common"
-import { setNotificationIconPath, setNotificationAppId } from "@integrations/notifications"
+import { setNotificationAppId, setNotificationIconPath, setNotificationLaunchUri } from "@integrations/notifications"
 import { addToSkycode } from "./core/controller/commands/addToSkycode"
 import { explainWithSkycode } from "./core/controller/commands/explainWithSkycode"
 import { fixWithSkycode } from "./core/controller/commands/fixWithSkycode"
@@ -65,6 +65,8 @@ export async function activate(context: vscode.ExtensionContext) {
 	migrateLegacyStorage(context.globalStorageUri.fsPath, context.extension.id)
 	setupHostProvider(context)
 	setNotificationIconPath(path.join(context.extensionPath, "assets", "icons", "icon.png"))
+	// [SKYCODE] Клик по системному уведомлению открывает VS Code (обработчик /focus в SharedUriHandler)
+	setNotificationLaunchUri(`${vscode.env.uriScheme}://${context.extension.id}`)
 
 	// Set Windows AppId for toast notifications with icon support.
 	// Toast images only work with a registered AppUserModelId.

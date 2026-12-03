@@ -175,7 +175,7 @@ export class ApplyPatchHandler implements IFullyManagedTool {
 
 						showNotificationForApproval(
 							`Skycode wants to delete: ${getReadablePath(config.cwd, operationPath)}`,
-							config.autoApprovalSettings.enableNotifications,
+							config.autoApprovalSettings.enableNotifications, config.taskId
 						)
 
 						const didApprove = await ToolResultUtils.askApprovalAndPushFeedback("tool", deleteMessage, config)

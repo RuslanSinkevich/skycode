@@ -290,7 +290,7 @@ export class EditNotebookToolHandler implements IFullyManagedTool {
 				// Manual approval: ask user
 				showNotificationForApproval(
 					`Skycode wants to edit notebook: ${readablePath}`,
-					config.autoApprovalSettings.enableNotifications,
+					config.autoApprovalSettings.enableNotifications, config.taskId
 				)
 				await config.callbacks.removeLastPartialMessageIfExistsWithType("say", "tool")
 				const didApprove = await ToolResultUtils.askApprovalAndPushFeedback("tool", completeMessage, config)

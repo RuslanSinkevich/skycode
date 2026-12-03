@@ -94,7 +94,7 @@ export class UseMcpToolHandler implements IFullyManagedTool {
 			const notificationMessage = `Skycode wants to use ${tool_name || "unknown tool"} on ${server_name || "unknown server"}`
 
 			// Show notification
-			showNotificationForApproval(notificationMessage, config.autoApprovalSettings.enableNotifications)
+			showNotificationForApproval(notificationMessage, config.autoApprovalSettings.enableNotifications, config.taskId)
 
 			await config.callbacks.removeLastPartialMessageIfExistsWithType("say", "use_mcp_server")
 

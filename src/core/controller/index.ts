@@ -395,6 +395,14 @@ export class Controller {
 		return false
 	}
 
+	/** [SKYCODE] Клик по системному уведомлению: переключиться на вкладку этой задачи, если она открыта */
+	async focusTaskSession(taskId: string): Promise<void> {
+		const session = this.findSessionByTaskId(taskId)
+		if (session && this.sessionManager.currentSession?.id !== session.id) {
+			await this.switchSession(session.id)
+		}
+	}
+
 	/** Сессия, в которой лежит задача с этим id. */
 	private findSessionByTaskId(taskId: string): Session | undefined {
 		return this.sessionManager.getAll().find((s) => s.task?.taskId === taskId || s.placeholder?.taskId === taskId)

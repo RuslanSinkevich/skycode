@@ -96,7 +96,7 @@ export class BrowserToolHandler implements IFullyManagedTool {
 					// Show notification for approval if enabled
 					showNotificationForApproval(
 						`Skycode wants to use a browser and launch ${url}`,
-						config.autoApprovalSettings.enableNotifications,
+						config.autoApprovalSettings.enableNotifications, config.taskId
 					)
 					await config.callbacks.removeLastPartialMessageIfExistsWithType("say", "browser_action_launch")
 					const didApprove = await ToolResultUtils.askApprovalAndPushFeedback("browser_action_launch", url, config)

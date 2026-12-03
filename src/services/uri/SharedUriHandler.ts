@@ -1,3 +1,4 @@
+import { HostProvider } from "@/hosts/host-provider"
 import { WebviewProvider } from "@/core/webview"
 import { Logger } from "@/shared/services/Logger"
 
@@ -27,6 +28,28 @@ export class SharedUriHandler {
 					scheme: parsedUrl.protocol,
 				}),
 		)
+
+		// [SKYCODE] Клик по системному уведомлению: показать панель Skycode и вкладку задачи.
+		// Окно могло быть свёрнуто, поэтому видимая панель здесь не требуется.
+		if (path === "/focus") {
+			try {
+				await HostProvider.workspace.openSkycodeSidebarPanel({})
+				const taskId = query.get("task")
+				let instance: WebviewProvider | undefined
+				try {
+					instance = WebviewProvider.getInstance()
+				} catch {
+					instance = undefined
+				}
+				if (taskId && instance) {
+					await instance.controller.focusTaskSession(taskId)
+				}
+				return true
+			} catch (error) {
+				Logger.error("SharedUriHandler: focus failed:", error)
+				return false
+			}
+		}
 
 		const visibleWebview = WebviewProvider.getVisibleInstance()
 

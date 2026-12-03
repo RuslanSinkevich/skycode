@@ -66,6 +66,7 @@ export class AttemptCompletionHandler implements IToolHandler, IPartialBlockHand
 		// Show notification if enabled
 		if (config.autoApprovalSettings.enableNotifications) {
 			showSystemNotification({
+				taskId: config.taskId,
 				subtitle: "Task Completed",
 				message: result.replace(/\n/g, " "),
 			})

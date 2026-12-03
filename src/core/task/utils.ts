@@ -5,9 +5,10 @@ import { SkycodeApiReqCancelReason, SkycodeApiReqInfo } from "@/shared/Extension
 import { calculateApiCostAnthropic } from "@/utils/cost"
 import { MessageStateHandler } from "./message-state"
 
-export const showNotificationForApproval = (message: string, notificationsEnabled: boolean) => {
+export const showNotificationForApproval = (message: string, notificationsEnabled: boolean, taskId?: string) => {
 	if (notificationsEnabled) {
 		showSystemNotification({
+			taskId,
 			subtitle: "Approval Required",
 			message,
 		})

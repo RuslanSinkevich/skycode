@@ -55,6 +55,7 @@ export class AskFollowupQuestionToolHandler implements IToolHandler, IPartialBlo
 		// Show notification if enabled
 		if (config.autoApprovalSettings.enableNotifications) {
 			showSystemNotification({
+				taskId: config.taskId,
 				subtitle: "Skycode has a question...",
 				message: question.replace(/\n/g, " "),
 			})
