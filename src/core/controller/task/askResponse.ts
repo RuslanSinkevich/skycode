@@ -57,13 +57,7 @@ export async function askResponse(controller: Controller, request: AskResponseRe
 				throw new Error("The question is no longer pending in this session")
 			}
 		}
-		const ack = task.handleWebviewAskResponse(
-			responseType,
-			request.text,
-			request.images,
-			request.files,
-			request.approvalId,
-		)
+		const ack = task.handleWebviewAskResponse(responseType, request.text, request.images, request.files, request.approvalId)
 		if (request.messageId) lastDelivery.set(task, { id: request.messageId, ack })
 		await ack
 

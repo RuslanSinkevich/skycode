@@ -660,8 +660,12 @@ export class Controller {
 			this._postStatePending = false
 			const waiters = this._postStatePromiseResolvers.splice(0)
 			void this.postStateToWebview().then(
-				() => waiters.forEach((w) => w.resolve()),
-				(error) => waiters.forEach((w) => w.reject(error)),
+				() => {
+					for (const waiter of waiters) waiter.resolve()
+				},
+				(error) => {
+					for (const waiter of waiters) waiter.reject(error)
+				},
 			)
 		}, 300)
 		await this._doPostStateToWebview()
@@ -878,9 +882,7 @@ export class Controller {
 		const snapshotRevision = ++this.snapshotRevision
 		const snapshotTask = this.activeTask
 		const taskCwd = snapshotTask?.workingDirectory
-		const skycodeMessages = (snapshotTask?.messageStateHandler.getSkycodeMessages() || []).map(
-			sanitizeTruncatedPlaceholder,
-		)
+		const skycodeMessages = (snapshotTask?.messageStateHandler.getSkycodeMessages() || []).map(sanitizeTruncatedPlaceholder)
 		const currentSessionId = this.sessionManager.activeSessionId ?? undefined
 		// [SKYCODE] Окно контекста и порог автосжатия активной задачи — для кольца контекста
 		let contextLimits: { contextWindow: number; autoCompactThresholdTokens: number } | undefined
