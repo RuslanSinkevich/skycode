@@ -961,6 +961,7 @@ export class Controller {
 			contextBreakdown,
 			skycodeMessages,
 			currentFocusChainChecklist: this.activeTask?.taskState.currentFocusChainChecklist || null,
+			pendingCommandExplanation: this.activeTask?.taskState.pendingCommandExplanation,
 			autoApprovalSettings,
 			browserSettings,
 			focusChainSettings,

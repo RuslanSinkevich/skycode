@@ -96,6 +96,8 @@ export interface ExtensionState {
 	yoloModeToggled?: boolean
 	useAutoCondense?: boolean
 	memoryEnabled?: boolean
+	/** [SKYCODE] Что делает команда, ждущая разрешения (параметр explanation у execute_command) */
+	pendingCommandExplanation?: { command: string; text: string }
 	skycodeWebToolsEnabled?: SkycodeFeatureSetting
 	focusChainSettings: FocusChainSettings
 	dictationSettings: DictationSettings

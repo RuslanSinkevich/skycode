@@ -8,6 +8,9 @@
         "command": {
           "type": "STRING"
         },
+        "explanation": {
+          "type": "STRING"
+        },
         "timeout": {
           "type": "NUMBER"
         }

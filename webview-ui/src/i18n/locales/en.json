@@ -147,6 +147,7 @@
 	"memory.row.undo": "Undo",
 	"memory.row.undone": "undone",
 	"memory.row.openSettings": "Open the Memory tab",
+	"chat.commandExplanation": "What it does:",
 	"memory.scope.global": "shared",
 	"memory.scope.project": "project",
 	"memory.type.user": "about you",

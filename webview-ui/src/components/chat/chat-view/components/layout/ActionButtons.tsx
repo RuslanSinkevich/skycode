@@ -39,7 +39,7 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
 	const [isProcessing, setIsProcessing] = useState(false)
 	// [SKYCODE] backgroundCommandRunning — флаг что команда уже одобрена и работает.
 	// Держим видимую панель выполнения с Cancel, чтобы UI не выглядел зависшим.
-	const { backgroundCommandRunning, autoApprovalSettings } = useExtensionState()
+	const { backgroundCommandRunning, autoApprovalSettings, pendingCommandExplanation } = useExtensionState()
 
 	// Memoize last messages to avoid unnecessary recalculations
 	const [lastMessage, secondLastMessage] = useMemo(() => {
@@ -203,6 +203,16 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
 
 	return (
 		<div className="flex flex-col px-3.5" style={{ opacity }}>
+			{/* [SKYCODE] Что делает команда — пояснение модели прямо в окне разрешения */}
+			{pendingCommand && pendingCommandExplanation?.command === pendingCommand && (
+				<div
+					className="mb-1.5 px-2 py-1 rounded-sm text-xs whitespace-pre-wrap break-words"
+					data-testid="command-explanation"
+					style={{ background: "var(--vscode-textBlockQuote-background)", borderLeft: "2px solid var(--vscode-textLink-foreground)" }}>
+					<span className="font-medium">{t("chat.commandExplanation")} </span>
+					{pendingCommandExplanation.text}
+				</div>
+			)}
 			<div className="flex">
 				{primaryText && primaryAction && (
 					<VSCodeButton

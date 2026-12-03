@@ -99,6 +99,8 @@ export class TaskState {
 	// [SKYCODE] Счётчик перезаписей apiConversationHistory (откат, правка, сжатие): кэши read_file/environment_details
 	// и «полные инструкции todo» привязаны к нему и сбрасываются при смене
 	historyGeneration: number = 0
+	// [SKYCODE] Пояснение модели к команде, ждущей разрешения (показывается над кнопками «Разрешить/Отклонить»)
+	pendingCommandExplanation?: { command: string; text: string }
 
 	// [SKYCODE] Номер запроса (apiRequestCount), на котором последний раз запускали сжатие контекста
 	lastCompactApiRequestCount?: number

@@ -167,7 +167,21 @@ export class ExecuteCommandToolHandler implements IFullyManagedTool {
 				config.autoApprovalSettings.enableNotifications, config.taskId
 			)
 			await config.callbacks.removeLastPartialMessageIfExistsWithType("say", "command")
-			const didApprove = await ToolResultUtils.askApprovalAndPushFeedback("command", actualCommand, config)
+			// [SKYCODE] Пояснение модели показывается над кнопками разрешения, а не отдельным сообщением выше
+			const explanation = block.params.explanation?.trim()
+			if (explanation) {
+				config.taskState.pendingCommandExplanation = { command: actualCommand, text: explanation.slice(0, 500) }
+				await config.callbacks.postStateToWebview()
+			}
+			let didApprove: boolean
+			try {
+				didApprove = await ToolResultUtils.askApprovalAndPushFeedback("command", actualCommand, config)
+			} finally {
+				if (config.taskState.pendingCommandExplanation) {
+					config.taskState.pendingCommandExplanation = undefined
+					await config.callbacks.postStateToWebview()
+				}
+			}
 			if (!didApprove) {
 				return formatResponse.toolDenied()
 			}

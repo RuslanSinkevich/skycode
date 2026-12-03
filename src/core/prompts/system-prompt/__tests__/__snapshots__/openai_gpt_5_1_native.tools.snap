@@ -12,6 +12,10 @@
             "type": "string",
             "description": "The CLI command to execute. This should be valid for the current operating system. Ensure the command is properly formatted and does not contain any harmful instructions."
           },
+          "explanation": {
+            "type": "string",
+            "description": "One or two short sentences in the user's language: what the command does, what it changes (files, folders, network) and whether it can be undone. Shown to the user when they are asked to approve the command."
+          },
           "timeout": {
             "type": "integer",
             "description": "Optional timeout in seconds. While the command runs the task is not blocked: after the timeout the command keeps running (in the background for standalone terminals, in the terminal for VSCode) and you get its background id — check it later with check_background_command. Default is 20s for the VSCode terminal and 120s for background execution. Increase for long builds/installs/tests (e.g. 300 for npm install, 600 for heavy builds)."

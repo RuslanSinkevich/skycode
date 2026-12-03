@@ -13,6 +13,15 @@ const TIMEOUT_PARAM = {
 	usage: "120",
 }
 
+// [SKYCODE] Короткое пояснение для пользователя: показывается в окне разрешения команды
+const EXPLANATION_PARAM = {
+	name: "explanation",
+	required: false,
+	instruction:
+		"One or two short sentences in the user's language: what the command does, what it changes (files, folders, network) and whether it can be undone. Shown to the user when they are asked to approve the command.",
+	usage: "Удаляет пустую папку .cursor/rules. Изменит только её; отменить нельзя, но папка пустая.",
+}
+
 // [SKYCODE] Параметра requires_approval здесь больше нет: ExecuteCommandToolHandler его значение
 // не читал (решение об аппруве принимают auto-approve настройки), зато модели на нём спотыкались —
 // пропущенный параметр стоил целого хода и приближал лимит ошибок.
@@ -29,6 +38,7 @@ const GENERIC: SkycodeToolSpec = {
 			instruction: `The CLI command to execute. This should be valid for the current operating system. Ensure the command is properly formatted and does not contain any harmful instructions.`,
 			usage: "Your command here",
 		},
+		EXPLANATION_PARAM,
 		TIMEOUT_PARAM,
 	],
 }
@@ -46,6 +56,7 @@ const NATIVE_GPT_5: SkycodeToolSpec = {
 			instruction:
 				"The CLI command to execute. This should be valid for the current operating system. Do not use the ~ character or $HOME to refer to the home directory. Always use absolute paths. The command will be executed from the current workspace, you do not need to cd to the workspace.",
 		},
+		EXPLANATION_PARAM,
 		TIMEOUT_PARAM,
 	],
 }
@@ -68,6 +79,7 @@ const GEMINI_3: SkycodeToolSpec = {
 			instruction:
 				"The CLI command to execute. This should be valid for the current operating system. For command chaining, use proper shell operators like && to chain commands (e.g., 'cd path && command'). Do not use the ~ character or $HOME to refer to the home directory. Always use absolute paths. Do not run search/grep commands that may return thousands of results.",
 		},
+		EXPLANATION_PARAM,
 		TIMEOUT_PARAM,
 	],
 }

@@ -147,6 +147,7 @@
 	"memory.row.undo": "Отменить",
 	"memory.row.undone": "отменено",
 	"memory.row.openSettings": "Открыть вкладку «Память»",
+	"chat.commandExplanation": "Что делает:",
 	"memory.scope.global": "общая",
 	"memory.scope.project": "проект",
 	"memory.type.user": "о вас",
