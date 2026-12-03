@@ -1,4 +1,4 @@
-import { VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
+import { VSCodeCheckbox, VSCodeDropdown, VSCodeOption } from "@vscode/webview-ui-toolkit/react"
 import { memo } from "react"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useI18n } from "@/i18n"
@@ -11,7 +11,7 @@ interface ContextSectionProps {
 
 const ContextSection = ({ renderSectionHeader }: ContextSectionProps) => {
 	const { t } = useI18n()
-	const { useAutoCondense, focusChainSettings } = useExtensionState()
+	const { useAutoCondense, focusChainSettings, contextTrim } = useExtensionState()
 
 	return (
 		<div>
@@ -29,6 +29,22 @@ const ContextSection = ({ renderSectionHeader }: ContextSectionProps) => {
 							{t("features.autoCondense")}
 						</VSCodeCheckbox>
 						<p className="text-xs text-(--vscode-descriptionForeground)">{t("features.autoCondenseDescription")}</p>
+					</div>
+
+					{/* [SKYCODE] Context trim: auto — правила и сам агент (метки, список, release); rules — только правила */}
+					<div style={{ marginTop: 10 }}>
+						<label className="block mb-1" htmlFor="context-trim-mode">
+							{t("features.contextTrim")}
+						</label>
+						<VSCodeDropdown
+							currentValue={contextTrim ?? "auto"}
+							id="context-trim-mode"
+							onChange={(e: any) => updateSetting("contextTrim", e.target.currentValue)}>
+							<VSCodeOption value="auto">{t("features.contextTrim.auto")}</VSCodeOption>
+							<VSCodeOption value="rules">{t("features.contextTrim.rules")}</VSCodeOption>
+							<VSCodeOption value="off">{t("features.contextTrim.off")}</VSCodeOption>
+						</VSCodeDropdown>
+						<p className="text-xs text-(--vscode-descriptionForeground)">{t("features.contextTrimDescription")}</p>
 					</div>
 
 					{/* Focus Chain */}

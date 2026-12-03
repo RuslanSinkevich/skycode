@@ -143,7 +143,10 @@ export function parseAssistantMessageV2(assistantMessage: string): AssistantMess
 						currentCharIndex - usedCloseTag.length + 1, // End before the closing tag
 					)
 					.trim()
-				currentToolUse.params[currentParamName] = value
+				// [SKYCODE] Несколько <release> в одном вызове — объединяем, а не берём последний
+				const previous = currentToolUse.params[currentParamName]
+				currentToolUse.params[currentParamName] =
+					currentParamName === "release" && previous ? `${previous}; ${value}` : value
 				currentParamName = undefined // Go back to parsing tool content
 				currentParamAltClose = false
 				// We don't continue loop here, need to check for tool close or other params at index i

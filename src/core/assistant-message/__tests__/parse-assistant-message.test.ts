@@ -6,6 +6,15 @@ const toolUses = (message: string): ToolUse[] =>
 	parseAssistantMessageV2(message).filter((block): block is ToolUse => block.type === "tool_use")
 
 describe("parseAssistantMessageV2", () => {
+	it("joins several release tags in one call instead of keeping the last", () => {
+		const [tool] = toolUses(`<read_diagnostics>
+<paths>a.ts</paths>
+<release>r1: прочитан</release>
+<release>r2: тоже</release>
+</read_diagnostics>`)
+		expect(tool.params.release).to.equal("r1: прочитан; r2: тоже")
+	})
+
 	it("parses a well-formed tool call", () => {
 		const [tool] = toolUses(`<execute_command>
 <command>npm test</command>

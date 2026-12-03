@@ -36,6 +36,22 @@ The `useAutoCondense` setting is on by default for all models. The threshold is 
 
 The tier is determined by `getModelCapabilityTier` (`src/utils/model-utils.ts`). Qwen, GLM, Hermes and Devstral are generally medium. Strong are the flagships from an internal list (for example `qwen3-max`, `qwen3-coder-plus`, `glm-4.6`) and models that appear in no list. Heavily quantized weights (q4, gguf, awq and so on) on a local or self-hosted gateway count as weak. You can set the tier manually with the `sessionBudgetMode` setting.
 
+## Trimming in parts
+
+Setting `contextTrim` (on the Context tab, "Free context in parts": "Rules and agent" `auto` by default, "Rules only" `rules`, "Off" `off`). Before each request `Task.maybeTrimContext` compares the previous request's tokens with the auto-compact threshold T and replaces blocks that are no longer needed with short stubs through `contextHistoryUpdates`. The messages on disk are not changed. Plan and rationale: `docs/internals/plans/context-trim.md`.
+
+| Usage | Rules |
+|---|---|
+| < 0.6 T | nothing |
+| ≥ 0.6 T | `stale-read`: a file read superseded by a later read (full or same range) or by an edit that echoes the whole file |
+| ≥ 0.85 T | also `edited-read` (the file was edited after the read), `old-output` (command output older than 6 turns, from 1500 tokens: the first and last 20 lines stay), `old-search` (searches and file lists older than 6 turns: the first 10 lines stay), `done-step` (a read inside a `task_progress` step marked done, if the file was not touched later) |
+
+The last 3 turns, user messages, edit results, errors and blocks already changed earlier are never trimmed. A file re-read within 5 turns after a trim is left alone by the rules from then on.
+
+Trims are applied in batches: at once when the level goes up, otherwise at most once per 5 requests and only when the batch saves at least 2000 tokens (at ≥ T, always). If a batch brings usage below 0.85 T, auto-compaction does not run on that request. Each batch adds a "Context · freed …" row to the chat (`say("context_trim")`); a click expands the list, and **Restore** (`undoContextTrim`) removes the batch, after which those blocks are never trimmed again. The log gets `[ContextTrim] level=… saved=… blocks=…`.
+
+**The agent itself (`auto` mode).** A tool result of 1500 tokens or more gets a `[ctx:rN · 4.2k]` label (`ToolExecutor.pushToolResult`). From 0.6 T, `environment_details` has a `# Context` section listing up to 10 of the largest labeled blocks. A short `## CONTEXT` block at the end of the system prompt explains the labels. The model frees blocks with the optional `release="r12: note; r18"` parameter on any call (except `attempt_completion`, questions and mode responses; native calls have it in the schema). A request is applied before the next request at any usage level: the block is replaced with a stub carrying the model's note. File edits are never released; blocks from the last 3 turns wait in a queue.
+
 ## Manual compaction and the context ring
 
 A context fill ring sits near the input. Clicking it opens a popover with:
@@ -78,6 +94,7 @@ When memory is empty, the `## MEMORY` block is still present: one line on when t
 | `core/context/context-management/context-window-utils.ts` | `contextWindow`, `maxAllowedSize`, compaction threshold |
 | `core/context/context-management/contextBreakdown.ts` | Category breakdown for the ring |
 | `core/context/context-management/FileReadOptimizer.ts` | Replacing repeated reads with stubs |
+| `core/context/context-management/contextTrim.ts` | Trim rules, levels and batches |
 | `core/context/context-management/context-error-handling.ts` | Provider errors |
 | `core/prompts/contextManagement.ts` | The `summarizeTask` prompt |
 | `core/task/tools/handlers/SummarizeTaskHandler.ts` | Handling `summarize_task` |

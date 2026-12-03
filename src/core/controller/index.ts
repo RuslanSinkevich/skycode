@@ -845,6 +845,7 @@ export class Controller {
 		const yoloModeToggled = this.stateManager.getGlobalSettingsKey("yoloModeToggled")
 		const useAutoCondense = this.stateManager.getGlobalSettingsKey("useAutoCondense")
 		const memoryEnabled = this.stateManager.getGlobalSettingsKey("memoryEnabled")
+		const contextTrim = this.stateManager.getGlobalSettingsKey("contextTrim")
 		const mcpDisplayMode = this.stateManager.getGlobalStateKey("mcpDisplayMode")
 		const planActSeparateModelsSetting = this.stateManager.getGlobalSettingsKey("planActSeparateModelsSetting")
 		const globalSkycodeRulesToggles = this.stateManager.getGlobalSettingsKey("globalSkycodeRulesToggles")
@@ -974,6 +975,7 @@ export class Controller {
 			yoloModeToggled,
 			useAutoCondense,
 			memoryEnabled,
+			contextTrim,
 			mcpDisplayMode,
 			planActSeparateModelsSetting,
 			platform,

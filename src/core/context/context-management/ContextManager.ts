@@ -9,7 +9,25 @@ import fs from "fs/promises"
 import * as path from "path"
 import { Logger } from "@/shared/services/Logger"
 import { getAutoCompactThresholdTokens, getContextWindowInfo } from "./context-window-utils"
+import {
+	findLedgerEntries,
+	findRereadPaths,
+	findTrimCandidates,
+	type LedgerEntry,
+	type ReleaseRequest,
+	type ReleaseResolution,
+	resolveReleases,
+	type TrimCandidate,
+	TrimLevel,
+	type TrimRecord,
+	type TrimRule,
+} from "./contextTrim"
 import { FileReadOptimizer } from "./FileReadOptimizer"
+
+/** [SKYCODE] EditType для сообщений, где первой правкой стала подрезка (contextTrim.ts) */
+const TRIMMED_EDIT_TYPE = 5
+const TRIM_META = "trim"
+const TRIM_RESTORED_META = "trim-restored"
 
 enum EditType {
 	UNDEFINED = 0,
@@ -625,6 +643,117 @@ export class ContextManager {
 			timestamp,
 			this.contextHistoryUpdates,
 		)
+	}
+
+	/**
+	 * [SKYCODE] Подрезка контекста по частям (contextTrim.ts). Находит кандидатов для уровня и,
+	 * если `apply` разрешает, пишет заглушки в contextHistoryUpdates одной пачкой с меткой `timestamp`.
+	 * Метаданные обновления: [["trim", rule, tool, target, historyLength]] — по ним строятся записи
+	 * для защиты от петли «подрезал — перечитал» и снимается пачка кнопкой «Вернуть».
+	 */
+	findTrimCandidates(
+		apiMessages: Anthropic.Messages.MessageParam[],
+		deletedRange: [number, number] | undefined,
+		level: TrimLevel,
+	): TrimCandidate[] {
+		const records = this.getTrimRecords()
+		return findTrimCandidates(apiMessages, {
+			level,
+			startIndex: deletedRange ? deletedRange[1] + 1 : 2,
+			isTouched: (messageIndex, blockIndex) => this.contextHistoryUpdates.get(messageIndex)?.[1].has(blockIndex) === true,
+			excludedPaths: findRereadPaths(apiMessages, records),
+		})
+	}
+
+	/** [SKYCODE] Этап 3: блоки, которые модель попросила освободить параметром release */
+	resolveReleases(
+		apiMessages: Anthropic.Messages.MessageParam[],
+		deletedRange: [number, number] | undefined,
+		releases: ReleaseRequest[],
+	): ReleaseResolution {
+		return resolveReleases(apiMessages, releases, {
+			startIndex: deletedRange ? deletedRange[1] + 1 : 2,
+			isTouched: (messageIndex, blockIndex) => this.contextHistoryUpdates.get(messageIndex)?.[1].has(blockIndex) === true,
+		})
+	}
+
+	/** [SKYCODE] Этап 2: самые крупные помеченные блоки для секции «# Context» */
+	findLedgerEntries(
+		apiMessages: Anthropic.Messages.MessageParam[],
+		deletedRange: [number, number] | undefined,
+		exclude?: Set<string>,
+	): LedgerEntry[] {
+		return findLedgerEntries(apiMessages, {
+			startIndex: deletedRange ? deletedRange[1] + 1 : 2,
+			isTouched: (messageIndex, blockIndex) => this.contextHistoryUpdates.get(messageIndex)?.[1].has(blockIndex) === true,
+			exclude,
+		})
+	}
+
+	async applyTrimBatch(
+		candidates: TrimCandidate[],
+		historyLength: number,
+		timestamp: number,
+		taskDirectory: string,
+	): Promise<void> {
+		if (candidates.length === 0) {
+			return
+		}
+		for (const c of candidates) {
+			let tuple = this.contextHistoryUpdates.get(c.messageIndex)
+			if (!tuple) {
+				tuple = [TRIMMED_EDIT_TYPE, new Map()]
+				this.contextHistoryUpdates.set(c.messageIndex, tuple)
+			}
+			const updates = tuple[1].get(c.blockIndex) ?? []
+			updates.push([timestamp, "text", [c.replacement], [[TRIM_META, c.rule, c.tool, c.target, String(historyLength)]]])
+			tuple[1].set(c.blockIndex, updates)
+		}
+		await this.saveContextHistory(taskDirectory)
+	}
+
+	/**
+	 * Снимает пачку подрезок. Запись не удаляется, а получает обновление «restored» без текста:
+	 * applyContextHistoryUpdates применяет только «text», поэтому модель снова видит исходный блок,
+	 * а сам блок остаётся «тронутым» — правила и оптимизатор чтений его больше не заменят.
+	 */
+	async undoTrimBatch(timestamp: number, taskDirectory: string): Promise<number> {
+		let restored = 0
+		for (const [, [, innerMap]] of this.contextHistoryUpdates) {
+			for (const [, updates] of innerMap) {
+				const latest = updates[updates.length - 1]
+				if (latest && latest[0] === timestamp && latest[1] === "text" && latest[3]?.[0]?.[0] === TRIM_META) {
+					updates.push([timestamp, "restored", [""], [[TRIM_RESTORED_META]]])
+					restored++
+				}
+			}
+		}
+		if (restored > 0) {
+			await this.saveContextHistory(taskDirectory)
+		}
+		return restored
+	}
+
+	/** Действующие (не снятые) подрезки */
+	getTrimRecords(): TrimRecord[] {
+		const records: TrimRecord[] = []
+		for (const [messageIndex, [, innerMap]] of this.contextHistoryUpdates) {
+			for (const [blockIndex, updates] of innerMap) {
+				const latest = updates[updates.length - 1]
+				const meta = latest?.[3]?.[0]
+				if (latest?.[1] === "text" && meta?.[0] === TRIM_META) {
+					records.push({
+						messageIndex,
+						blockIndex,
+						rule: meta[1] as TrimRule,
+						tool: meta[2] ?? "",
+						target: meta[3] ?? "",
+						historyLength: Number(meta[4]) || 0,
+					})
+				}
+			}
+		}
+		return records
 	}
 
 	/**

@@ -369,6 +369,13 @@ export async function updateSettings(controller: Controller, request: UpdateSett
 			controller.stateManager.setGlobalState("memoryEnabled", request.memoryEnabled)
 		}
 
+		if (request.contextTrim !== undefined) {
+			const value = request.contextTrim
+			if (value === "auto" || value === "rules" || value === "off") {
+				controller.stateManager.setGlobalState("contextTrim", value)
+			}
+		}
+
 		if (request.useAutoCondense !== undefined) {
 			controller.stateManager.setGlobalState("useAutoCondense", request.useAutoCondense)
 		}

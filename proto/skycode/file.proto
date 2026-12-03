@@ -79,6 +79,8 @@ service FileService {
   // delete an entry by id, edit an entry's text (JSON {id, text})
   rpc getMemory(EmptyRequest) returns (String);
   rpc undoMemory(Int64Request) returns (Empty);
+  // [SKYCODE] Restore a context trim batch from its chat row (by message ts)
+  rpc undoContextTrim(Int64Request) returns (Empty);
   rpc deleteMemoryEntry(StringRequest) returns (Empty);
   rpc updateMemoryEntry(StringRequest) returns (String);
 

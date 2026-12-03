@@ -96,6 +96,7 @@ export interface ExtensionState {
 	yoloModeToggled?: boolean
 	useAutoCondense?: boolean
 	memoryEnabled?: boolean
+	contextTrim?: "auto" | "rules" | "off"
 	/** [SKYCODE] Что делает команда, ждущая разрешения (параметр explanation у execute_command) */
 	pendingCommandExplanation?: { command: string; text: string }
 	skycodeWebToolsEnabled?: SkycodeFeatureSetting
@@ -230,6 +231,7 @@ export type SkycodeSay =
 	| "visual"
 	| "chart"
 	| "memory" // [SKYCODE] служебная строка памяти: JSON MemorySayPayload
+	| "context_trim" // [SKYCODE] служебная строка подрезки контекста: JSON ContextTrimSayPayload
 
 export interface SkycodeSayTool {
 	tool:

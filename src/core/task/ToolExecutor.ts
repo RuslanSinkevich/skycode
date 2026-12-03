@@ -65,6 +65,7 @@ import { TaskConfig, validateTaskConfig } from "./tools/types/TaskConfig"
 import { createUIHelpers } from "./tools/types/UIHelpers"
 import { ToolDisplayUtils } from "./tools/utils/ToolDisplayUtils"
 import { ToolResultUtils } from "./tools/utils/ToolResultUtils"
+import { labelFor, nextLabelNumber, parseReleaseParam } from "@core/context/context-management/contextTrim"
 import { Logger } from "@/shared/services/Logger"
 
 export class ToolExecutor {
@@ -339,7 +340,35 @@ export class ToolExecutor {
 	 * @param content The tool response content to add
 	 * @param block The tool use block that generated this result
 	 */
+	private queueReleases(block: ToolUse): void {
+		const raw = block.params.release
+		if (!raw || this.stateManager.getGlobalSettingsKey("contextTrim") !== "auto") {
+			return
+		}
+		const requests = parseReleaseParam(raw)
+		const queued = new Set(this.taskState.pendingReleases.map((r) => r.id))
+		for (const request of requests) {
+			if (!queued.has(request.id)) {
+				this.taskState.pendingReleases.push({ ...request, addedAtRequest: this.taskState.apiRequestCount })
+			}
+		}
+		if (requests.length > 0) {
+			Logger.log(`[ContextTrim] release requested by model: ${requests.map((r) => r.id).join(", ")}`)
+		}
+	}
+
 	private pushToolResult = (content: ToolResponse, block: ToolUse) => {
+		// [SKYCODE] Этап 2 подрезки: крупный результат получает метку [ctx:rN], по ней модель может его освободить
+		if (typeof content === "string" && this.stateManager.getGlobalSettingsKey("contextTrim") === "auto") {
+			if (this.taskState.nextCtxLabel === undefined) {
+				this.taskState.nextCtxLabel = nextLabelNumber(this.messageStateHandler.getApiConversationHistory())
+			}
+			const label = labelFor(content, this.taskState.nextCtxLabel)
+			if (label) {
+				this.taskState.nextCtxLabel++
+				content = `${label}\n${content}`
+			}
+		}
 		// Use the ToolResultUtils to properly format and push the tool result
 		ToolResultUtils.pushToolResult(
 			content,
@@ -829,6 +858,9 @@ export class ToolExecutor {
 			if (this.taskState.abort) {
 				return
 			}
+
+			// [SKYCODE] Этап 3 подрезки: release="r12: заметка" в любом вызове — в очередь, применится перед следующим запросом
+			this.queueReleases(block)
 
 			// Execute the actual tool
 			toolResult = await this.coordinator.execute(config, block)

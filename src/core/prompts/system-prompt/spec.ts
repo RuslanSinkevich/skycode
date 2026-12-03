@@ -45,6 +45,30 @@ interface SkycodeToolSpecParameter {
 }
 
 /**
+ * [SKYCODE] Подрезка контекста (contextTrim.ts): необязательный release у всех инструментов, кроме
+ * завершающих и вопросов. Схема нативных вызовов запрещает лишние поля, поэтому параметр нужен в ней явно.
+ */
+const RELEASE_EXCLUDED_TOOLS = new Set<string>(["attempt_completion", "ask_followup_question", "plan_mode_respond", "act_mode_respond"])
+
+export const RELEASE_PARAM: SkycodeToolSpecParameter = {
+	name: "release",
+	required: false,
+	instruction: "Optional. Free context: ids of [ctx:rN] blocks you no longer need, each with a one-line note of what to remember, e.g. 'r12: parse() calls validate(); r18: tests pass'.",
+}
+
+/** Нативный инструмент MCP-сервера: его аргументы уходят серверу, лишнее поле туда не нужно */
+function isNativeMcpTool(tool: SkycodeToolSpec): boolean {
+	return tool.id === "use_mcp_tool" && tool.name !== "use_mcp_tool"
+}
+
+function parametersWithRelease(tool: SkycodeToolSpec, context: SystemPromptContext): SkycodeToolSpecParameter[] | undefined {
+	if (!context.contextTrimRelease || RELEASE_EXCLUDED_TOOLS.has(tool.name) || isNativeMcpTool(tool)) {
+		return tool.parameters
+	}
+	return [...(tool.parameters ?? []), RELEASE_PARAM]
+}
+
+/**
  * Converts a SkycodeToolSpec into an OpenAI ChatCompletionTool definition
  * Docs: https://openrouter.ai/docs/features/tool-calling#step-1-inference-request-with-tools
  */
@@ -58,8 +82,9 @@ export function toolSpecFunctionDefinition(tool: SkycodeToolSpec, context: Syste
 	const properties: Record<string, any> = {}
 	const required: string[] = []
 
-	if (tool.parameters) {
-		for (const param of tool.parameters) {
+	const toolParameters = parametersWithRelease(tool, context)
+	if (toolParameters) {
+		for (const param of toolParameters) {
 			// Check if parameter should be included based on context requirements
 			if (param.contextRequirements && !param.contextRequirements(context)) {
 				continue
@@ -146,8 +171,9 @@ export function toolSpecInputSchema(tool: SkycodeToolSpec, context: SystemPrompt
 	const properties: Record<string, any> = {}
 	const required: string[] = []
 
-	if (tool.parameters) {
-		for (const param of tool.parameters) {
+	const toolParameters = parametersWithRelease(tool, context)
+	if (toolParameters) {
+		for (const param of toolParameters) {
 			// Check if parameter should be included based on context requirements
 			if (param.contextRequirements && !param.contextRequirements(context)) {
 				continue
@@ -239,8 +265,9 @@ export function toolSpecFunctionDeclarations(tool: SkycodeToolSpec, context: Sys
 	const properties: Record<string, any> = {}
 	const required: string[] = []
 
-	if (tool.parameters) {
-		for (const param of tool.parameters) {
+	const toolParameters = parametersWithRelease(tool, context)
+	if (toolParameters) {
+		for (const param of toolParameters) {
 			// Check if parameter should be included based on context requirements
 			if (param.contextRequirements && !param.contextRequirements(context)) {
 				continue

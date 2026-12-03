@@ -75,6 +75,7 @@ enum SkycodeSay {
   VISUAL = 35;
   CHART = 36;
   MEMORY = 37; // [SKYCODE] service row: remember/forget result with undo
+  CONTEXT_TRIM = 38; // [SKYCODE] service row: context blocks trimmed, with restore
 }
 
 // Enum for SkycodeSayTool tool types

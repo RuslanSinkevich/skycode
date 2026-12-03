@@ -66,6 +66,8 @@ export interface EnvironmentDetailsContext {
 	criticalRulesReminder?: string
 	/** [SKYCODE] Напоминание про remember — только в сообщениях с новыми словами пользователя */
 	memoryReminder?: string
+	/** [SKYCODE] Секция «# Context» подрезки контекста (contextTrim.ts) — с 0,6 порога автосжатия */
+	contextLedger?: string
 }
 
 function formatWorkspaceRootsSection(ctx: EnvironmentDetailsContext): string {
@@ -269,6 +271,11 @@ export async function buildEnvironmentDetails(
 	const timeZoneOffset = -now.getTimezoneOffset() / 60
 	const timeZoneOffsetStr = `${timeZoneOffset >= 0 ? "+" : ""}${timeZoneOffset}:00`
 	// [SKYCODE] Время — на первом ходу и затем не чаще раза в 10 минут
+	// [SKYCODE] Подрезка контекста: крупные блоки, которые модель может освободить (release)
+	if (ctx.contextLedger) {
+		addCached("contextLedger", `\n\n${ctx.contextLedger}`)
+	}
+
 	addCached("time", `\n\n# Current Time\n${formatter.format(now)} (${timeZone}, UTC${timeZoneOffsetStr})`, {
 		minIntervalMs: ENV_TIME_INTERVAL_MS,
 	})

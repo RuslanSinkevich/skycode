@@ -61,6 +61,16 @@ import { isIntentionOnly, isTextOnlyAnswer } from "./textOnlyReply"
 import { REPETITION_LOOP_NOTE, RepetitionLoopDetector } from "./repetitionLoop"
 import { isTruncatedToolCall, TRUNCATED_TOOL_NOTE_PREFIX, truncatedToolNote } from "./truncatedToolCall"
 import { getAutoCompactThresholdTokens } from "@core/context/context-management/context-window-utils"
+import {
+	formatLedger,
+	levelFor,
+	shouldApplyBatch,
+	TRIM_HARD_RATIO,
+	TRIM_SOFT_RATIO,
+	type TrimCandidate,
+	TrimLevel,
+} from "@core/context/context-management/contextTrim"
+import type { ContextTrimSayPayload } from "@shared/contextTrim"
 import { SkycodeAskResponse } from "@shared/WebviewMessage"
 import { getModelCapabilityTier, getSessionLimitsForModel, isGPT5ModelFamily, isLocalModel } from "@utils/model-utils"
 import cloneDeep from "clone-deep"
@@ -2040,6 +2050,7 @@ export class Task {
 			lightweightMode: this.stateManager.getGlobalSettingsKey("lightweightMode"),
 			mode: this.getMode() as "plan" | "act" | "ask" | "debug",
 			memoryEnabled: this.stateManager.getGlobalSettingsKey("memoryEnabled") === true,
+			contextTrimRelease: this.stateManager.getGlobalSettingsKey("contextTrim") === "auto",
 		}
 
 		// [SKYCODE] Сработавшие условные правила больше не печатаются в чат.
@@ -2060,7 +2071,10 @@ export class Task {
 		// [SKYCODE] Память дописываем в конец готового промпта: так она есть во всех вариантах
 		// (qwen, generic, native…) без правки шаблонов. Пусто — блока нет.
 		const memoryBlock = promptContext.memoryEnabled ? await MemoryStore.get().renderForPrompt(this.cwd) : ""
-		const systemPrompt = memoryBlock ? `${basePrompt}\n\n${memoryBlock}` : basePrompt
+		// [SKYCODE] Подрезка контекста (этап 3): модель знает про метки [ctx:rN] и release. Короткий блок
+		// в конце промпта — так он есть во всех вариантах шаблонов, как и память
+		const trimBlock = promptContext.contextTrimRelease ? CONTEXT_RELEASE_INSTRUCTIONS : ""
+		const systemPrompt = [basePrompt, memoryBlock, trimBlock].filter(Boolean).join("\n\n")
 		this.useNativeToolCalls = !!tools?.length
 		this.lastSystemPromptChars = systemPrompt.length
 		this.lastToolsChars = tools?.length ? JSON.stringify(tools).length : 0
@@ -2503,6 +2517,129 @@ export class Task {
 		Logger.log(`[Task ${this.taskId}] Truncated ${truncatedCount} large messages after exhausted retries`)
 	}
 
+	/**
+	 * [SKYCODE] Подрезка контекста по частям (core/context/context-management/contextTrim.ts).
+	 * Уровень — по токенам прошлого запроса относительно порога автосжатия T. Подрезки копятся
+	 * и применяются пачкой (кэш промпта сбрасывается с места первой правки). О пачке — строка
+	 * say("context_trim") с кнопкой «Вернуть».
+	 */
+	/** [SKYCODE] Этап 2: список крупных блоков для модели — с 0,6 порога автосжатия и только в режиме auto */
+	private buildContextLedger(): string | undefined {
+		const usage = this.taskState.lastContextUsage
+		if (!usage || this.stateManager.getGlobalSettingsKey("contextTrim") !== "auto") {
+			return undefined
+		}
+		if (usage.usedTokens < usage.thresholdTokens * TRIM_SOFT_RATIO) {
+			return undefined
+		}
+		try {
+			const entries = this.contextManager.findLedgerEntries(
+				this.messageStateHandler.getApiConversationHistory(),
+				this.taskState.conversationHistoryDeletedRange,
+				new Set(this.taskState.pendingReleases.map((r) => r.id)),
+			)
+			return formatLedger(entries, usage.usedTokens, usage.thresholdTokens) || undefined
+		} catch (error) {
+			Logger.error("[ContextTrim] ledger failed", error)
+			return undefined
+		}
+	}
+
+	private async maybeTrimContext(
+		previousApiReqIndex: number,
+	): Promise<{ usedTokens: number; thresholdTokens: number; savedTokens: number } | undefined> {
+		if (previousApiReqIndex < 0 || this.stateManager.getGlobalSettingsKey("contextTrim") === "off") {
+			return undefined
+		}
+		const skycodeMessages = this.messageStateHandler.getSkycodeMessages()
+		const timestamp = skycodeMessages[previousApiReqIndex]?.ts
+		if (!timestamp) {
+			return undefined
+		}
+		try {
+			const usedTokens = this.contextManager.getPreviousRequestTokens(skycodeMessages, previousApiReqIndex)
+			const thresholdTokens = getAutoCompactThresholdTokens(
+				this.api,
+				this.stateManager.getGlobalSettingsKey("autoCondenseThreshold") as number | undefined,
+			)
+			const level = levelFor(usedTokens, thresholdTokens)
+			this.taskState.lastContextUsage = { usedTokens, thresholdTokens }
+			const apiHistory = this.messageStateHandler.getApiConversationHistory()
+			const deletedRange = this.taskState.conversationHistoryDeletedRange
+
+			// [SKYCODE] Этап 3: просьбы модели (release) применяются на любом уровне — модель решила сама,
+			// часто по просьбе пользователя. Блоки из последних 3 ходов ждут в очереди (не дольше 10 запросов).
+			let releaseCandidates: TrimCandidate[] = []
+			if (this.taskState.pendingReleases.length > 0 && this.stateManager.getGlobalSettingsKey("contextTrim") === "auto") {
+				const resolution = this.contextManager.resolveReleases(apiHistory, deletedRange, this.taskState.pendingReleases)
+				releaseCandidates = resolution.candidates
+				const waiting = new Set(resolution.waiting.map((r) => r.id))
+				this.taskState.pendingReleases = this.taskState.pendingReleases.filter(
+					(r) => waiting.has(r.id) && this.taskState.apiRequestCount - r.addedAtRequest < 10,
+				)
+				if (resolution.dropped.length > 0) {
+					Logger.log(`[ContextTrim] release ignored: ${resolution.dropped.map((r) => r.id).join(", ")}`)
+				}
+			}
+
+			const ruleCandidates =
+				level === TrimLevel.NONE ? [] : this.contextManager.findTrimCandidates(apiHistory, deletedRange, level)
+			const ruleSaved = ruleCandidates.reduce((sum, c) => sum + c.tokensBefore - c.tokensAfter, 0)
+			const requestsSinceLast =
+				this.taskState.lastTrimApiRequestCount === undefined
+					? Number.POSITIVE_INFINITY
+					: this.taskState.apiRequestCount - this.taskState.lastTrimApiRequestCount
+			const rulesDue = shouldApplyBatch({ level, lastLevel: this.taskState.lastTrimLevel, requestsSinceLast, savedTokens: ruleSaved })
+			// Кэш всё равно сбрасывается ради release — заодно применяем и правила, если уровень их допускает
+			const releasedKeys = new Set(releaseCandidates.map((c) => `${c.messageIndex}:${c.blockIndex}`))
+			const candidates = [
+				...releaseCandidates,
+				...(rulesDue || releaseCandidates.length > 0
+					? ruleCandidates.filter((c) => !releasedKeys.has(`${c.messageIndex}:${c.blockIndex}`))
+					: []),
+			]
+			if (candidates.length === 0) {
+				return { usedTokens, thresholdTokens, savedTokens: 0 }
+			}
+			const savedTokens = candidates.reduce((sum, c) => sum + c.tokensBefore - c.tokensAfter, 0)
+
+			await this.contextManager.applyTrimBatch(candidates, apiHistory.length, timestamp, await ensureTaskDirectoryExists(this.taskId))
+			if (candidates.length > releaseCandidates.length) {
+				this.taskState.lastTrimApiRequestCount = this.taskState.apiRequestCount
+				this.taskState.lastTrimLevel = level
+			}
+			// Заглушка read_file «не изменился, смотри прежнее чтение» могла бы сослаться на подрезанное чтение
+			if (candidates.some((c) => c.tool === "read_file")) {
+				this.taskState.readFileCache.clear()
+			}
+
+			const byRule = candidates.reduce<Record<string, number>>((acc, c) => {
+				acc[c.rule] = (acc[c.rule] ?? 0) + 1
+				return acc
+			}, {})
+			Logger.log(
+				`[ContextTrim] level=${level} used=${usedTokens} T=${thresholdTokens} saved=${savedTokens} blocks=${candidates.length} ${JSON.stringify(byRule)}`,
+			)
+
+			const payload: ContextTrimSayPayload = {
+				batch: timestamp,
+				savedTokens,
+				items: candidates.map((c) => ({
+					rule: c.rule,
+					tool: c.tool,
+					target: c.target,
+					tokens: c.tokensBefore - c.tokensAfter,
+					note: c.note,
+				})),
+			}
+			await this.say("context_trim", JSON.stringify(payload), undefined, undefined, false)
+			return { usedTokens, thresholdTokens, savedTokens }
+		} catch (error) {
+			Logger.error("[ContextTrim] failed", error)
+			return undefined
+		}
+	}
+
 	async recursivelyMakeSkycodeRequests(userContent: SkycodeContent[], includeFileDetails: boolean = false): Promise<boolean> {
 		// Check abort flag at the very start to prevent any execution after cancellation
 		if (this.taskState.abort) {
@@ -2599,6 +2736,9 @@ export class Task {
 			(m) => m.say === "api_req_started",
 		)
 
+		// [SKYCODE] Подрезка по частям до решения о полном сжатии: если освободилось достаточно, сжатие не нужно
+		const trim = this.taskState.currentlySummarizing ? undefined : await this.maybeTrimContext(previousApiReqIndex)
+
 		// Determine if we should compact context window
 		// Note: We delay context loading until we know if we're compacting (performance optimization)
 		const useCompactPrompt = customPrompt === "compact" && isLocalModel(this.getCurrentProviderInfo())
@@ -2646,6 +2786,14 @@ export class Task {
 					if (activeMessageCount <= 2) {
 						shouldCompact = false
 					}
+				}
+
+				// [SKYCODE] Подрезка уже освободила достаточно: без неё заполнение ниже 0,85 T — сжатие не нужно
+				if (shouldCompact && trim && trim.usedTokens - trim.savedTokens < trim.thresholdTokens * TRIM_HARD_RATIO) {
+					Logger.log(
+						`[ContextTrim] auto-compact skipped: ${trim.usedTokens} - ${trim.savedTokens} < ${TRIM_HARD_RATIO} × ${trim.thresholdTokens}`,
+					)
+					shouldCompact = false
 				}
 
 				// Determine whether we can save enough tokens from context rewriting to skip auto-compact
@@ -3627,11 +3775,16 @@ export class Task {
 				criticalRulesReminder: this.criticalRulesReminder,
 				memoryReminder:
 					hasUserWords && this.stateManager.getGlobalSettingsKey("memoryEnabled") ? MEMORY_REMINDER : undefined,
+				contextLedger: this.buildContextLedger(),
 			},
 			includeFileDetails,
 		)
 	}
 }
+
+/** [SKYCODE] Подрезка контекста моделью (этап 3): одна строка в конце системного промпта */
+const CONTEXT_RELEASE_INSTRUCTIONS = `## CONTEXT
+Large tool results start with a [ctx:rN] label. When you no longer need such a block (or the user asks to free context), add release="rN: one-line note of what to remember" to your next tool call; several blocks go in one release, separated by ";" (release="r1: note; r2: note"). The block is replaced with your note before your next step, and a "Context · freed" row in the chat shows it. Never release what you still need to edit or quote exactly.`
 
 /**
  * [SKYCODE] Есть ли в этом сообщении новые слова пользователя: задача, ответ на вопрос, отзыв

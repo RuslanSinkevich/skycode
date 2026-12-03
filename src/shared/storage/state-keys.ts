@@ -147,6 +147,7 @@ const USER_SETTINGS_FIELDS = {
 	yoloModeToggled: { default: false as boolean },
 	useAutoCondense: { default: true as boolean },
 	memoryEnabled: { default: true as boolean }, // [SKYCODE] долговременная память агента (core/memory)
+	contextTrim: { default: "auto" as "auto" | "rules" | "off" }, // [SKYCODE] подрезка контекста по частям (contextTrim.ts)
 	skycodeWebToolsEnabled: { default: false as boolean },
 	// allow-any-unicode-next-line
 	preferredLanguage: { default: "Russian - Русский" as string },

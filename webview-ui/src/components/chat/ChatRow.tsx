@@ -50,6 +50,7 @@ import { ThinkingRow } from "./ThinkingRow"
 import { ToolRow } from "./ToolRow"
 import UserMessage from "./UserMessage"
 import { ChartCard } from "./ChartCard"
+import ContextTrimRow from "./ContextTrimRow"
 import MemoryRow from "./MemoryRow"
 import { VisualCard } from "./VisualCard"
 
@@ -700,6 +701,8 @@ export const ChatRowContent = memo(
 						return <ChartCard message={message} />
 					case "memory":
 						return <MemoryRow message={message} />
+					case "context_trim":
+						return <ContextTrimRow message={message} />
 					case "workflow_step_start": {
 						try {
 							const stepData = JSON.parse(message.text || "{}")
@@ -823,7 +826,14 @@ export const ChatRowContent = memo(
 									<FilePlus2Icon className="size-2" />
 									<span className="text-foreground font-bold">{t("chat.wantsToCondenseConversation")}</span>
 								</div>
-								<NewTaskPreview context={message.text || ""} />
+								{/* [SKYCODE] Сводка для сжатия — служебный текст для модели, по умолчанию свёрнута */}
+								<button
+									className="bg-transparent border-0 p-0 mb-1 cursor-pointer text-[12px] text-(--vscode-textLink-foreground) hover:underline"
+									onClick={handleToggle}
+									type="button">
+									{isExpanded ? t("chat.collapseSummary") : t("chat.expandSummary")}
+								</button>
+								{isExpanded && <NewTaskPreview context={message.text || ""} />}
 							</div>
 						)
 					case "plan_mode_respond": {

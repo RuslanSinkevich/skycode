@@ -112,6 +112,7 @@ function convertSkycodeSayToProtoEnum(say: AppSkycodeSay | undefined): SkycodeSa
 		visual: SkycodeSay.VISUAL,
 		chart: SkycodeSay.CHART,
 		memory: SkycodeSay.MEMORY,
+		context_trim: SkycodeSay.CONTEXT_TRIM,
 	}
 
 	const result = mapping[say]
@@ -164,6 +165,7 @@ function convertProtoEnumToSkycodeSay(say: SkycodeSay): AppSkycodeSay | undefine
 		[SkycodeSay.VISUAL]: "visual",
 		[SkycodeSay.CHART]: "chart",
 		[SkycodeSay.MEMORY]: "memory",
+		[SkycodeSay.CONTEXT_TRIM]: "context_trim",
 	}
 
 	return mapping[say]

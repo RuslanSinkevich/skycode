@@ -118,6 +118,8 @@ export interface SystemPromptContext {
 	readonly preferredLanguageInstructions?: string
 	/** [SKYCODE] Включена долговременная память: инструменты remember/forget и блок MEMORY */
 	readonly memoryEnabled?: boolean
+	/** [SKYCODE] Подрезка контекста с участием модели: параметр release у инструментов (contextTrim = auto) */
+	readonly contextTrimRelease?: boolean
 	readonly browserSettings?: BrowserSettings
 	readonly isTesting?: boolean
 	readonly runtimePlaceholders?: Readonly<Record<string, unknown>>
