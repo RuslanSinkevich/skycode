@@ -30,6 +30,7 @@ const isDevBuild = process.argv.includes("--dev-build")
 
 
 export default defineConfig({
+	base: "./",
 	optimizeDeps: {
 		force: true, // Forces re-optimization
 	},
