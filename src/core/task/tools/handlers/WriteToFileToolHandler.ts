@@ -535,8 +535,12 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
                     'offset:', cumulativeOffset, 'hunkId:', hunkId?.slice(0, 8));
             }
         } finally {
-            await diffSystem.endBatch();
-            await diffSystem.resumeRendering();
+            // [SKYCODE] Сбой endBatch не должен оставлять подсветку «замороженной» навсегда
+            try {
+                await diffSystem.endBatch();
+            } finally {
+                await diffSystem.resumeRendering();
+            }
         }
 
         return diffBlocks;

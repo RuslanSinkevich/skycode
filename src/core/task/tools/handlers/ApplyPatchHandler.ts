@@ -318,8 +318,12 @@ export class ApplyPatchHandler implements IFullyManagedTool {
 										cumulativeOffset += chunk.insLines.length - chunk.delLines.length;
 								}
 						} finally {
-								await this.diffSystem.endBatch();
-								await this.diffSystem.resumeRendering();
+								// [SKYCODE] Сбой endBatch не должен оставлять подсветку «замороженной» навсегда
+								try {
+										await this.diffSystem.endBatch();
+								} finally {
+										await this.diffSystem.resumeRendering();
+								}
 						}
 				}
 		}

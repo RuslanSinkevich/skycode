@@ -69,7 +69,12 @@ export function ToolRow({ tool, message, backgroundEditEnabled, isExpanded, onTo
 		case "editedExistingFile": {
 			const content = tool?.content || ""
 			const isApplyingPatch = content?.startsWith("%%bash") && !content.endsWith("*** End Patch\nEOF")
-			const editToolTitle = isApplyingPatch ? t("chat.createsPatchesForFile") : t("chat.wantsToEditFile")
+			// [SKYCODE] Пока модель печатает правку (partial), файл ещё не изменён — так и пишем
+			const editToolTitle = isApplyingPatch
+				? t("chat.createsPatchesForFile")
+				: message.partial
+					? t("chat.writingEdit")
+					: t("chat.wantsToEditFile")
 			return (
 				<div>
 					<div className={HEADER_CLASSNAMES}>
@@ -117,7 +122,7 @@ export function ToolRow({ tool, message, backgroundEditEnabled, isExpanded, onTo
 					<div className={HEADER_CLASSNAMES}>
 						<FilePlus2Icon className="size-2" />
 						{outsideWs && <OutsideWorkspaceIcon title={t("chat.fileOutsideWorkspace")} />}
-						<span className="font-bold">{t("chat.wantsToCreateFile")}</span>
+						<span className="font-bold">{message.partial ? t("chat.writingNewFile") : t("chat.wantsToCreateFile")}</span>
 					</div>
 					{backgroundEditEnabled && tool.path && tool.content ? (
 						<DiffEditRow

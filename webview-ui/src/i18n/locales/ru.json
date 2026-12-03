@@ -71,6 +71,8 @@
 	"chat.appliedConditionalRules": "Применены условные правила:",
 	"chat.createsPatchesForFile": "Skycode AI создает патчи для редактирования файла:",
 	"chat.wantsToEditFile": "Skycode AI хочет отредактировать файл:",
+	"chat.writingEdit": "Skycode AI пишет правку файла…",
+	"chat.writingNewFile": "Skycode AI пишет новый файл…",
 	"chat.fileOutsideWorkspace": "Этот файл находится вне рабочей области",
 	"chat.wantsToDeleteFile": "Skycode AI хочет удалить этот файл:",
 	"chat.wantsToCreateFile": "Skycode AI хочет создать новый файл:",

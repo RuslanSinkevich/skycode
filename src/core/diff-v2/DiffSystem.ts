@@ -747,6 +747,7 @@ export class DiffSystem implements vscode.Disposable {
 
       // Cleanup snapshots when no pending hunks remain for this file
       this.checkSnapshotCleanup(hunk.fsPath);
+      await this.closeBaselineDiffTabs(hunk.fsPath);
     }
   }
 
@@ -798,6 +799,7 @@ export class DiffSystem implements vscode.Disposable {
     await this.hunkReverter.acceptAllForFile(fsPath);
     this.renderer.clearForFile(fsPath);
     this.checkSnapshotCleanup(fsPath);
+    await this.closeBaselineDiffTabs(fsPath);
   }
 
   async rejectAllForFile(fsPath: string): Promise<void> {
@@ -805,6 +807,46 @@ export class DiffSystem implements vscode.Disposable {
     await this.hunkReverter.rejectAllForFile(fsPath);
     this.renderer.clearForFile(fsPath);
     await this.deleteFileIfEmpty(fsPath);
+    await this.closeBaselineDiffTabs(fsPath);
+  }
+
+  /**
+   * [SKYCODE] После «Принять»/«Отклонить» окно сравнения «до агента ↔ сейчас» больше не нужно,
+   * а снимок «до» удаляется — левая сторона становится пустой, и весь файл выглядит добавленным
+   * (зелёная подсветка «не уходила» после «Принять»). Закрываем такие вкладки; если она была на
+   * экране, открываем вместо неё сам файл.
+   */
+  private async closeBaselineDiffTabs(fsPath: string): Promise<void> {
+    try {
+      if (this.store.hasPendingChangesForFile(fsPath)) {
+        return;
+      }
+      const key = path.resolve(fsPath).toLowerCase();
+      const tabs: vscode.Tab[] = [];
+      let wasActive = false;
+      for (const group of vscode.window.tabGroups.all) {
+        for (const tab of group.tabs) {
+          const input = tab.input;
+          if (
+            input instanceof vscode.TabInputTextDiff &&
+            input.original.scheme === DiffSystem.BASELINE_SCHEME &&
+            path.resolve(input.modified.fsPath).toLowerCase() === key
+          ) {
+            tabs.push(tab);
+            wasActive = wasActive || tab.isActive;
+          }
+        }
+      }
+      if (tabs.length === 0) {
+        return;
+      }
+      await vscode.window.tabGroups.close(tabs, true);
+      if (wasActive && (await vscode.workspace.fs.stat(vscode.Uri.file(fsPath)).then(() => true, () => false))) {
+        await vscode.window.showTextDocument(vscode.Uri.file(fsPath), { preview: false });
+      }
+    } catch (error) {
+      Logger.warn(`[DiffSystem] Could not close baseline diff for ${path.basename(fsPath)}: ${error}`);
+    }
   }
 
   /**

@@ -71,6 +71,8 @@
 	"chat.appliedConditionalRules": "Applied conditional rules:",
 	"chat.createsPatchesForFile": "Skycode AI is creating patches to edit a file:",
 	"chat.wantsToEditFile": "Skycode AI wants to edit this file:",
+	"chat.writingEdit": "Skycode AI is writing an edit…",
+	"chat.writingNewFile": "Skycode AI is writing a new file…",
 	"chat.fileOutsideWorkspace": "This file is outside the workspace",
 	"chat.wantsToDeleteFile": "Skycode AI wants to delete this file:",
 	"chat.wantsToCreateFile": "Skycode AI wants to create a new file:",
