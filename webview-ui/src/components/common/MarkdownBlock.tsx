@@ -244,7 +244,101 @@ const PreWithCopyButton = ({ children, ...preProps }: React.HTMLAttributes<HTMLP
 }
 
 // Regex to detect potential file paths (used in both remark plugin and component)
-const FILE_PATH_REGEX = /^(?!\/)[\w\-./]+(?<!\/)$/
+// [SKYCODE] Буквы любых алфавитов (кириллические имена файлов), обратные слэши и путь с диском (C:\…)
+const FILE_PATH_REGEX = /^(?!\/)(?:[a-zA-Z]:[\\/])?[\p{L}\p{N}_\-.\\/]+(?<![\\/])$/u
+
+const EXTERNAL_HREF = /^(https?:|mailto:|vscode:|command:)/i
+
+/**
+ * [SKYCODE] Путь из href markdown-ссылки на файл: `file:///C:/a.md`, `docs/a.md`, `a.md#L42`, `a.md:42`.
+ * null — ссылка не на файл (сайт, почта, якорь на странице).
+ */
+export function fileHrefToPath(href: string | undefined): string | null {
+	if (!href || EXTERNAL_HREF.test(href) || href.startsWith("#")) {
+		return null
+	}
+	let value = href
+	try {
+		value = decodeURIComponent(href)
+	} catch {
+		// битая кодировка — оставляем как есть
+	}
+	value = value.replace(/^file:\/\/\/?/i, "")
+	// file:///C:/… → C:/…, file:///home/… → /home/…
+	if (!/^[a-zA-Z]:[\\/]/.test(value) && href.toLowerCase().startsWith("file:") && !value.startsWith("/")) {
+		value = `/${value}`
+	}
+	const lineMatch = value.match(/#L(\d+)(?:-L?\d+)?$/)
+	if (lineMatch) {
+		value = `${value.slice(0, lineMatch.index)}:${lineMatch[1]}`
+	}
+	return value.trim() || null
+}
+
+/** [SKYCODE] Markdown-текст таблицы, собранный из отрисованных ячеек (вставка в другой .md) */
+export function tableElementToMarkdown(table: HTMLTableElement): string {
+	const rows = Array.from(table.rows).map((row) =>
+		Array.from(row.cells).map((cell) => (cell.textContent ?? "").replace(/\s+/g, " ").replace(/\|/g, "\\|").trim()),
+	)
+	if (rows.length === 0) {
+		return ""
+	}
+	const width = Math.max(...rows.map((r) => r.length))
+	const line = (cells: string[]) => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? "").join(" | ")} |`
+	return [line(rows[0]), `| ${Array(width).fill("---").join(" | ")} |`, ...rows.slice(1).map(line)].join("\n")
+}
+
+/**
+ * [SKYCODE] Таблица с двумя кнопками копирования, как у ответа целиком: «с форматированием»
+ * (HTML — вставляется таблицей в Word и Excel) и «Markdown».
+ */
+const TableWithCopy: React.FC<ComponentProps<"table">> = (props) => {
+	const wrapperRef = useRef<HTMLDivElement>(null)
+	const [markdownSource, setMarkdownSource] = useState("")
+	// biome-ignore lint/correctness/useExhaustiveDependencies: пересобираем по новым ячейкам при стриминге
+	useEffect(() => {
+		const table = wrapperRef.current?.querySelector("table")
+		if (table) {
+			setMarkdownSource(tableElementToMarkdown(table))
+		}
+	}, [props.children])
+	return (
+		<WithCopyButton
+			copyButtonClassname="!top-1 !right-1"
+			markdownDualCopy={{ markdownSource, renderedRef: wrapperRef }}
+			position="top-right">
+			<div ref={wrapperRef}>
+				<table {...props} />
+			</div>
+		</WithCopyButton>
+	)
+}
+
+/** [SKYCODE] Ссылка в ответе агента: файл открывается в редакторе, сайт — как обычно */
+const MarkdownLink: React.FC<ComponentProps<"a">> = ({ href, children, ...rest }) => {
+	const filePath = fileHrefToPath(href)
+	if (!filePath) {
+		return (
+			<a href={href} {...rest}>
+				{children}
+			</a>
+		)
+	}
+	return (
+		<a
+			{...rest}
+			href={href}
+			onClick={(e) => {
+				e.preventDefault()
+				FileServiceClient.openFileRelativePath(StringRequest.create({ value: filePath })).catch((err) =>
+					console.error("Failed to open file link:", err),
+				)
+			}}
+			title={filePath}>
+			{children}
+		</a>
+	)
+}
 
 /**
  * Custom remark plugin that marks potential file paths in inline code blocks
@@ -431,6 +525,11 @@ const MarkdownBlock = memo(({ markdown, compact, showCursor }: MarkdownBlockProp
 				rehypeSanitize,
 				{
 					...defaultSchema,
+					// [SKYCODE] file:// оставляем: такие ссылки открывают файл в редакторе (MarkdownLink)
+					protocols: {
+						...defaultSchema.protocols,
+						href: [...(defaultSchema.protocols?.href || []), "file"],
+					},
 					attributes: {
 						...defaultSchema.attributes,
 						// Preserve syntax-highlight classes added by rehype-highlight below.
@@ -446,6 +545,8 @@ const MarkdownBlock = memo(({ markdown, compact, showCursor }: MarkdownBlockProp
 		],
 		rehypeReactOptions: {
 			components: {
+				a: (props: ComponentProps<"a">) => <MarkdownLink {...props} />,
+				table: (props: ComponentProps<"table">) => <TableWithCopy {...props} />,
 				pre: ({ children, ...preProps }: React.HTMLAttributes<HTMLPreElement>) => {
 					if (Array.isArray(children) && children.length === 1 && React.isValidElement(children[0])) {
 						const child = children[0] as React.ReactElement<{ className?: string }>

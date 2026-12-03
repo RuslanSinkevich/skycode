@@ -81,6 +81,11 @@ export async function openFileRelativePath(_controller: Controller, request: Str
 		const isInsideWorkspace = rootCandidates.some((root) => root && isPathInsideRoot(absolutePath, root))
 		if (!isInsideWorkspace) {
 			Logger.warn(`openFileRelativePath: rejected path outside workspace: ${absolutePath}`)
+			// [SKYCODE] Клик по ссылке не должен быть «мёртвым»: говорим, почему файл не открылся
+			await HostProvider.window.showMessage({
+				type: ShowMessageType.INFORMATION,
+				message: t("file.outsideWorkspace", { path: absolutePath }),
+			})
 			return Empty.create()
 		}
 

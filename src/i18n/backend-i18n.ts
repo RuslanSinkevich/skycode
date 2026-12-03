@@ -34,6 +34,7 @@ const en: Record<string, string> = {
 	"auth.codex.signInFailed": "OpenAI Codex sign in failed: {{error}}",
 
 	"file.notFound": "File no longer exists: {{path}}",
+	"file.outsideWorkspace": "The file is outside the workspace and was not opened: {{path}}",
 
 	"mcp.authSuccess": "Successfully authenticated MCP server",
 	"mcp.authFailed": "Failed to authenticate MCP server",
@@ -127,6 +128,7 @@ const ru: Record<string, string> = {
 
 	// allow-any-unicode-next-line
 	"file.notFound": "Файла больше нет: {{path}}",
+	"file.outsideWorkspace": "Файл вне рабочей папки, открывать не стал: {{path}}",
 
 	// allow-any-unicode-next-line
 	"mcp.authSuccess": "MCP-сервер успешно авторизован",
