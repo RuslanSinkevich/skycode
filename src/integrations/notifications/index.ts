@@ -5,13 +5,6 @@ import { Logger } from "@/shared/services/Logger"
 
 let iconPath: string | undefined
 let windowsAppId: string | undefined
-/** [SKYCODE] vscode://<id> этого расширения: клик по уведомлению открывает VS Code на вкладке задачи */
-let launchUriBase: string | undefined
-
-export function setNotificationLaunchUri(base: string): void {
-	launchUriBase = base
-}
-
 function escapeXml(text: string): string {
 	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 }
@@ -28,7 +21,7 @@ interface NotificationOptions {
 	title?: string
 	subtitle?: string
 	message: string
-	/** [SKYCODE] Задача, к которой относится уведомление: по клику открывается её вкладка */
+
 	taskId?: string
 }
 
@@ -45,18 +38,13 @@ async function showMacOSNotification(options: NotificationOptions): Promise<void
 }
 
 async function showWindowsNotification(options: NotificationOptions): Promise<void> {
-	const { subtitle, message, taskId } = options
+	const { subtitle, message } = options
 
 	const appId = windowsAppId || "Skycode"
 	const iconFile = iconPath ? iconPath.replaceAll("\\", "/") : ""
 	const imageTag = iconFile ? `<image placement="appLogoOverride" src="${iconFile}" />` : ""
 
-	// Build XML as a single string — avoids here-string quoting issues
-	// [SKYCODE] launch + activationType="protocol": клик открывает vscode://…/focus, иначе уведомление «никуда не вело»
-	const launch = launchUriBase
-		? ` activationType="protocol" launch="${escapeXml(`${launchUriBase}/focus${taskId ? `?task=${encodeURIComponent(taskId)}` : ""}`)}"`
-		: ""
-	const xml = `<toast${launch}><visual><binding template="ToastGeneric"><text>${escapeXml(subtitle ?? "")}</text><text>${escapeXml(message)}</text>${imageTag}</binding></visual></toast>`
+	const xml = `<toast><visual><binding template="ToastGeneric"><text>${escapeXml(subtitle ?? "")}</text><text>${escapeXml(message)}</text>${imageTag}</binding></visual></toast>`
 
 	const script = [
 		`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null`,
@@ -68,7 +56,7 @@ async function showWindowsNotification(options: NotificationOptions): Promise<vo
 	].join("; ")
 
 	try {
-		await execa("powershell", ["-Command", script])
+		await execa("powershell", ["-NoProfile", "-Command", "$ErrorActionPreference='Stop'; " + script])
 	} catch (error) {
 		throw new Error(`Failed to show Windows notification: ${error}`)
 	}
