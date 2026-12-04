@@ -14,7 +14,7 @@ const QWEN_AGENT_ROLE_TEMPLATE = (context: SystemPromptContext) => {
 	].join("")
 }
 
-const QWEN_TOOL_USE_TEMPLATE = `Before implementing, gather context efficiently: choose an available search tool suited to the query. Read only the files you need, but read enough of them to edit safely.
+const QWEN_TOOL_USE_TEMPLATE = `Before implementing, gather context efficiently: choose an available search tool suited to the query. For file-wide questions such as reviewing a test suite, prefer reading the whole relevant file when it fits comfortably in context. Use targeted ranges for large files or narrow questions.
 
 Tool invocation policy: One tool per message. Wait for result before next tool. Never assume tool outcomes.
 
@@ -58,6 +58,7 @@ General:
 
 Efficiency:
 - Reuse current ranges already read. Read missing ranges or refresh stale content when needed.
+- Before concluding that behavior or test coverage is absent, check relevant omitted ranges or search the relevant scope for the behavior and its assertions. A search for an implementation symbol can miss behavioral tests. If evidence is incomplete, say exactly what you checked and leave the broader conclusion open.
 - NEVER run multiple search tools for the same query. Pick one (codebase_search OR search_files), not both.
 - Keep exploration proportional to the task: enough reads to edit safely, no browsing "just in case".
 `

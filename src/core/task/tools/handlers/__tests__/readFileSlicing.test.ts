@@ -36,17 +36,18 @@ describe("sliceForRead", () => {
 		lines.length.should.equal(READ_FILE_MAX_LINES + 1)
 		lines[1999].should.equal("  2000|l2000")
 		lines[2000].should.equal(
-			"[File has 2500 lines; showing 1-2000. Call read_file again with start_line/end_line to read more.]",
+			"[File has 2500 lines; showing 1-2000. Continue at start_line=2001 if the remaining lines are relevant.]",
 		)
 		r.partial.should.be.true()
 	})
 	it("returns an exact range with real line numbers", () => {
 		const r = sliceForRead(make(100), 10, 12)
+		r.output.should.containEql("Lines 1-9 omitted from this result. Continue at start_line=13")
 		r.output.should.startWith("    10|l10\n    11|l11\n    12|l12\n[File has 100 lines; showing 10-12.")
 	})
 	it("start only reads to the end", () => {
 		const r = sliceForRead(make(5), 4)
-		r.output.should.equal("     4|l4\n     5|l5\n[File has 5 lines; showing 4-5.]")
+		r.output.should.equal("     4|l4\n     5|l5\n[File has 5 lines; showing 4-5. Lines 1-3 omitted from this result.]")
 	})
 	it("caps a single range at 2000 lines", () => {
 		const r = sliceForRead(make(5000), 100, 4000)

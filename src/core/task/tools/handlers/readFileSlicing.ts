@@ -79,8 +79,9 @@ export function sliceForRead(text: string, startLine?: number, endLine?: number,
 	if (start === 1 && end === total) {
 		return { output: body, totalLines: total, partial: false }
 	}
-	const more = end < total ? " Call read_file again with start_line/end_line to read more." : ""
-	return { output: `${body}\n[File has ${total} lines; showing ${start}-${end}.${more}]`, totalLines: total, partial: true }
+	const before = start > 1 ? ` Lines 1-${start - 1} omitted from this result.` : ""
+	const after = end < total ? ` Continue at start_line=${end + 1} if the remaining lines are relevant.` : ""
+	return { output: `${body}\n[File has ${total} lines; showing ${start}-${end}.${before}${after}]`, totalLines: total, partial: true }
 }
 
 /**
