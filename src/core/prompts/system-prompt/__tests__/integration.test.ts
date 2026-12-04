@@ -265,6 +265,26 @@ describe("Prompt System Integration Tests", () => {
 	})
 
 	describe("Context-Specific Features", () => {
+		for (const mode of ["ask", "chat"] as const) {
+			it(`hides write tool declarations in Qwen XML prompts in ${mode} mode`, async () => {
+				const { systemPrompt } = await getSystemPrompt({
+					...baseContext, mode, providerInfo: makeProviderInfo("qwen3_coder", "lmstudio"),
+				})
+				expect(systemPrompt).to.include("## read_file")
+				for (const tool of ["write_to_file", "replace_in_file", "execute_command"]) {
+					expect(systemPrompt).not.to.include(`## ${tool}\n`)
+				}
+			})
+		}
+
+		it("instructs Qwen to present its plan in Plan mode", async () => {
+			const { systemPrompt } = await getSystemPrompt({
+				...baseContext, mode: "plan", providerInfo: makeProviderInfo("qwen3_coder", "lmstudio"),
+			})
+			expect(systemPrompt).to.include("Present findings or the proposed plan via plan_mode_respond.")
+			expect(systemPrompt).not.to.include("Never output plans or summaries")
+		})
+
 		const featureTests = [
 			{ name: "browser-specific content when browser is enabled", context: { supportsBrowserUse: true }, check: "browser" },
 			{ name: "MCP content when MCP servers are present", context: {}, check: "MCP" },

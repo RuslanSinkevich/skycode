@@ -134,7 +134,7 @@ const XS_TOOLS_FULL = `TOOLS
 
 **execute_command** - Run CLI in {{CWD}}.
 Params: command.
-Key: If output doesn't stream, assume success unless critical; else ask user to paste via ask_followup_question.
+Key: Use the reported command status or exit code. Empty output alone does not establish success. If completion is unknown, verify the status or report it as unconfirmed.
 *Example:*
 <execute_command>
 <command>npm run build</command>

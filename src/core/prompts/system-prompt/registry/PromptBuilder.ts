@@ -133,27 +133,15 @@ export class PromptBuilder {
 	}
 
 	private static getEnabledTools(variant: PromptVariant, context: SystemPromptContext) {
-		let resolvedTools: ReturnType<typeof SkycodeToolSet.getTools> = []
-
-		// If the variant explicitly lists tools, resolve each by id with fallback to GENERIC
-		if (variant?.tools?.length) {
-			const requestedIds = [...variant.tools]
-			resolvedTools = SkycodeToolSet.getToolsForVariantWithFallback(variant.family, requestedIds)
-
-			// Preserve requested order
-			resolvedTools = requestedIds
-				.map((id) => resolvedTools.find((t) => t.config.id === id))
-				.filter((t): t is NonNullable<typeof t> => Boolean(t))
-		} else {
-			// Otherwise, use all tools registered for the variant, or generic if none
-			resolvedTools = SkycodeToolSet.getTools(variant.family)
-			// Sort by id for stable ordering
-			resolvedTools = resolvedTools.sort((a, b) => a.config.id.localeCompare(b.config.id))
+		if (variant.tools?.length) {
+			return SkycodeToolSet.getEnabledTools(variant, context)
 		}
+
+		const resolvedTools = SkycodeToolSet.getTools(variant.family).sort((a, b) => a.config.id.localeCompare(b.config.id))
 
 		// Filter by context requirements
 		const enabledTools = resolvedTools.filter(
-			(tool) => !tool.config.contextRequirements || tool.config.contextRequirements(context),
+			(tool) => SkycodeToolSet.isAvailable(tool, context),
 		)
 
 		return enabledTools

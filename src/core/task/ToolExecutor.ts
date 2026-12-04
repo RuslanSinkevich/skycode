@@ -638,7 +638,7 @@ export class ToolExecutor {
 		if (this.taskState.consecutiveReadOnlyToolCalls >= limits.maxConsecutiveReadOnlyTools) {
 			this.taskState.userMessageContent.push({
 				type: "text",
-				text: `[SESSION GUARD] You have used ${this.taskState.consecutiveReadOnlyToolCalls} exploration tools in a row without making any changes. Stop investigating and take action: either edit a file, run a command, or call attempt_completion. If you are stuck, call ask_followup_question.`,
+				text: `[SESSION GUARD] You have used ${this.taskState.consecutiveReadOnlyToolCalls} consecutive exploration tools. Check what evidence is still missing. Continue focused reads when needed, or report your findings and uncertainties. Keep actions within the user's request.`,
 			})
 			this.taskState.consecutiveReadOnlyToolCalls = 0
 		}

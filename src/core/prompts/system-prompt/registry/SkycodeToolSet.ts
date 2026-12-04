@@ -101,14 +101,17 @@ export class SkycodeToolSet {
 		return resolved
 	}
 
+	public static isAvailable(tool: SkycodeToolSet, context: SystemPromptContext): boolean {
+		if ((context.mode === "ask" || context.mode === "chat") && ASK_MODE_HIDDEN_TOOLS.has(tool.config.id)) {
+			return false
+		}
+		return tool.config.contextRequirements?.(context) ?? true
+	}
+
 	public static getEnabledTools(variant: PromptVariant, context: SystemPromptContext): SkycodeToolSet[] {
 		const resolved: SkycodeToolSet[] = []
 		const requestedIds = variant.tools ? [...variant.tools] : []
 		for (const id of requestedIds) {
-			// In Ask/Chat mode, skip tools that are not allowed (read-only mode)
-			if ((context.mode === "ask" || context.mode === "chat") && ASK_MODE_HIDDEN_TOOLS.has(id)) {
-				continue
-			}
 			const tool = SkycodeToolSet.getToolByNameWithFallback(id, variant.family)
 			if (tool) {
 				// Avoid duplicates by id
@@ -120,7 +123,7 @@ export class SkycodeToolSet {
 
 		// Filter by context requirements
 		const enabledTools = resolved.filter(
-			(tool) => !tool.config.contextRequirements || tool.config.contextRequirements(context),
+			(tool) => SkycodeToolSet.isAvailable(tool, context),
 		)
 
 		return enabledTools
