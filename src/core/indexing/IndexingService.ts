@@ -39,11 +39,13 @@ const PROVIDER_IDLE_UNLOAD_MS = 30_000
  * a Worker Thread — the extension host is not blocked by the compute itself.
  * A minimal `setImmediate`-style yield lets FileSystemWatcher and UI events interleave. */
 const BATCH_YIELD_MS = 0
-/** Resolve current embedding model HuggingFace ID from config.
- * After Tab 1 simplifies the registry, the local model is the only choice and
- * `getModelMeta()` falls back to the default model when no id is provided. */
-function getCurrentEmbeddingModel(_config: IndexingConfig): string {
-	return getModelMeta(undefined).huggingFaceId
+/** Identify the vector space across extension restarts. Keep existing local mini indexes compatible. */
+function getCurrentEmbeddingModel(config: IndexingConfig): string {
+	if (config.mode === "remote") {
+		const endpointId = crypto.createHash("sha256").update(config.remoteApiUrl).digest("hex")
+		return `remote:${endpointId}:${config.remoteModel || DEFAULT_INDEXING_CONFIG.remoteModel}`
+	}
+	return getModelMeta(config.localModel).huggingFaceId
 }
 
 export class IndexingService implements vscode.Disposable {
@@ -106,17 +108,17 @@ export class IndexingService implements vscode.Disposable {
 		this.disposables.push(configWatcher)
 	}
 
-	/** Read indexing config from VS Code settings.
-	 * Only `mode`, `maxFileSize`, `ignoredPatterns` are user-configurable; legacy
-	 * fields (localModel/remote*) are left at defaults via spread for backward
-	 * compatibility while Tab 1 prunes them from the type. */
+	/** Read the same settings that the indexing form edits. */
 	private readConfig(): IndexingConfig {
 		const cfg = vscode.workspace.getConfiguration("skycode.indexing")
 		// [SKYCODE] Автомиграция 100KB -> 512KB убрана: дефолт снова 100KB (package.json и DEFAULT_INDEXING_CONFIG совпадают)
 		const maxFileSize = cfg.get("maxFileSize", DEFAULT_INDEXING_CONFIG.maxFileSize)
 
 		return {
-			...DEFAULT_INDEXING_CONFIG,
+			localModel: cfg.get("localModel", DEFAULT_INDEXING_CONFIG.localModel),
+			remoteApiUrl: cfg.get("remoteApiUrl", DEFAULT_INDEXING_CONFIG.remoteApiUrl),
+			remoteApiKey: cfg.get("remoteApiKey", DEFAULT_INDEXING_CONFIG.remoteApiKey),
+			remoteModel: cfg.get("remoteModel", DEFAULT_INDEXING_CONFIG.remoteModel),
 			mode: cfg.get<IndexingMode>("mode", DEFAULT_INDEXING_CONFIG.mode),
 			maxFileSize,
 			ignoredPatterns: cfg.get("ignoredPatterns", DEFAULT_INDEXING_CONFIG.ignoredPatterns),
@@ -136,15 +138,17 @@ export class IndexingService implements vscode.Disposable {
 
 	/** React to config changes */
 	private onConfigChanged(): void {
-		const oldMode = this.config.mode
+		const previous = this.config
 		this.config = this.readConfig()
 		const newMode = this.config.mode
 
 		if (newMode === "off") {
 			this.stop()
-		} else if (oldMode === "off") {
-			void this.clearAndReindex()
-		} else if (oldMode !== newMode) {
+		} else if (
+			previous.mode !== newMode ||
+			getCurrentEmbeddingModel(previous) !== getCurrentEmbeddingModel(this.config) ||
+			(newMode === "remote" && previous.remoteApiKey !== this.config.remoteApiKey)
+		) {
 			void this.clearAndReindex()
 		}
 

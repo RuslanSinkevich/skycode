@@ -12,7 +12,7 @@ import { SkycodeContent } from "@shared/messages/content"
 import { SkycodeDefaultTool } from "@shared/tools"
 import { SkycodeAskResponse } from "@shared/WebviewMessage"
 import * as vscode from "vscode"
-import { isGPT5ModelFamily, modelDoesntSupportWebp, getModelCapabilityTier, getSessionLimitsForModel } from "@/utils/model-utils"
+import { isGPT5ModelFamily, modelDoesntSupportWebp, getSessionLimitsForModel } from "@/utils/model-utils"
 import { getApiSettingsMode, type Mode } from "@shared/storage/types"
 import type { ApiProviderInfo } from "@core/api"
 import { EXPLORATION_ONLY_TOOLS } from "@shared/tools"
@@ -611,11 +611,6 @@ export class ToolExecutor {
 	private trackToolCallForSessionBudget(block: ToolUse): void {
 		const providerInfo = this.getProviderInfo()
 		const modelId = providerInfo.model.id
-		const tier = getModelCapabilityTier(modelId, providerInfo)
-
-		if (tier === "strong") {
-			return
-		}
 
 		const customSettings = {
 			sessionBudgetMode: this.stateManager.getGlobalSettingsKey("sessionBudgetMode"),
@@ -624,6 +619,10 @@ export class ToolExecutor {
 			customForceCompactAfterSteps: this.stateManager.getGlobalSettingsKey("customForceCompactAfterSteps"),
 		}
 		const limits = getSessionLimitsForModel(modelId, providerInfo, customSettings)
+
+		if (!Number.isFinite(limits.maxToolCallsPerTurn) && !Number.isFinite(limits.maxConsecutiveReadOnlyTools)) {
+			return
+		}
 
 		this.taskState.turnToolCallCount++
 

@@ -1,4 +1,4 @@
-import { VSCodeCheckbox, VSCodeDropdown, VSCodeOption } from "@vscode/webview-ui-toolkit/react"
+import { VSCodeTextField, VSCodeCheckbox, VSCodeDropdown, VSCodeOption } from "@vscode/webview-ui-toolkit/react"
 import { memo } from "react"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useI18n } from "@/i18n"
@@ -60,6 +60,32 @@ const ContextSection = ({ renderSectionHeader }: ContextSectionProps) => {
 						<p className="text-xs text-(--vscode-descriptionForeground)">{t("features.focusChainDescription")}</p>
 					</div>
 				</div>
+				{focusChainSettings?.enabled && (
+					<div>
+						<label
+							className="block text-sm font-medium text-(--vscode-foreground) mb-1"
+							htmlFor="focus-chain-remind-interval">
+							{t("features.focusChainInterval")}
+						</label>
+						<VSCodeTextField
+							className="w-20"
+							id="focus-chain-remind-interval"
+							onChange={(e: any) => {
+								const value = parseInt(e.target.value, 10)
+								if (!Number.isNaN(value) && value >= 1 && value <= 100) {
+									updateSetting("focusChainSettings", {
+										...focusChainSettings,
+										remindSkycodeInterval: value,
+									})
+								}
+							}}
+							value={String(focusChainSettings?.remindSkycodeInterval || 6)}
+						/>
+						<p className="text-xs mt-[5px] text-(--vscode-descriptionForeground)">
+							{t("features.focusChainIntervalDescription")}
+						</p>
+					</div>
+				)}
 			</Section>
 		</div>
 	)

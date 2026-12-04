@@ -1,16 +1,12 @@
-import { VSCodeCheckbox, VSCodeTextField } from "@vscode/webview-ui-toolkit/react"
+import { VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
 import { memo } from "react"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useI18n } from "@/i18n"
 import { updateSetting } from "../../utils/settingsHandlers"
 
-/**
- * [SKYCODE] Настройки агента: бывшие «Эксперименты» плюс строгий режим планирования и интервал
- * напоминания цепочки фокусировки из вкладки «Контекст». «Параллельный вызов инструментов» из UI убран.
- */
 const AgentBlock = () => {
 	const { t } = useI18n()
-	const { multiRootSetting, skillsEnabled, nativeToolCallSetting, strictPlanModeEnabled, focusChainSettings } =
+	const { multiRootSetting, skillsEnabled, nativeToolCallSetting, strictPlanModeEnabled } =
 		useExtensionState()
 
 	return (
@@ -28,33 +24,7 @@ const AgentBlock = () => {
 				<p className="text-xs text-(--vscode-descriptionForeground)">{t("features.strictPlanModeDescription")}</p>
 			</div>
 
-			{/* Focus chain reminder interval — как и раньше, только при включённой цепочке фокусировки */}
-			{focusChainSettings?.enabled && (
-				<div>
-					<label
-						className="block text-sm font-medium text-(--vscode-foreground) mb-1"
-						htmlFor="focus-chain-remind-interval">
-						{t("features.focusChainInterval")}
-					</label>
-					<VSCodeTextField
-						className="w-20"
-						id="focus-chain-remind-interval"
-						onChange={(e: any) => {
-							const value = parseInt(e.target.value, 10)
-							if (!Number.isNaN(value) && value >= 1 && value <= 100) {
-								updateSetting("focusChainSettings", {
-									...focusChainSettings,
-									remindSkycodeInterval: value,
-								})
-							}
-						}}
-						value={String(focusChainSettings?.remindSkycodeInterval || 6)}
-					/>
-					<p className="text-xs mt-[5px] text-(--vscode-descriptionForeground)">
-						{t("features.focusChainIntervalDescription")}
-					</p>
-				</div>
-			)}
+
 
 			{/* Native Tool Call */}
 			<div>

@@ -1,3 +1,4 @@
+import { openAiNativeModels, type OpenAiNativeModelId, type OpenAiCompatibleModelInfo, supportsCompatibleReasoningEffort } from "@shared/api"
 import { UpdateSettingsRequest } from "@shared/proto/skycode/state"
 import { Mode, OpenaiReasoningEffort } from "@shared/storage/types"
 import { VSCodeCheckbox, VSCodeDropdown, VSCodeOption } from "@vscode/webview-ui-toolkit/react"
@@ -10,7 +11,7 @@ import AdvancedBlock from "../AdvancedBlock"
 import ApiOptions from "../ApiOptions"
 import PromptProfileInfo from "../PromptProfileInfo"
 import Section from "../Section"
-import { normalizeApiConfiguration, syncModeConfigurations } from "../utils/providerUtils"
+import { getModeSpecificFields, normalizeApiConfiguration, syncModeConfigurations } from "../utils/providerUtils"
 import { updateSetting } from "../utils/settingsHandlers"
 import { useApiConfigurationHandlers } from "../utils/useApiConfigurationHandlers"
 
@@ -23,9 +24,11 @@ const ApiConfigurationSection = ({ renderSectionHeader }: ApiConfigurationSectio
 	const { t } = useI18n()
 	const [currentTab, setCurrentTab] = useState<Mode>(mode)
 	const { handleFieldsChange } = useApiConfigurationHandlers()
-	// [SKYCODE] Уровень рассуждений влияет только на o-серию OpenAI, поэтому показываем его лишь для openai/openai-native
-	const { selectedProvider } = normalizeApiConfiguration(apiConfiguration, planActSeparateModelsSetting ? currentTab : mode)
-	const showReasoningEffort = selectedProvider === "openai-native" || selectedProvider === "openai"
+	const settingsMode = planActSeparateModelsSetting ? currentTab : mode
+	const { selectedProvider, selectedModelId } = normalizeApiConfiguration(apiConfiguration, settingsMode)
+	const nativeModel: OpenAiCompatibleModelInfo | undefined = openAiNativeModels[selectedModelId as OpenAiNativeModelId]
+	const showReasoningEffort = selectedProvider === "openai" ? supportsCompatibleReasoningEffort(selectedModelId) :
+		selectedProvider === "openai-native" && nativeModel?.supportsReasoningEffort && (getModeSpecificFields(apiConfiguration, settingsMode).thinkingBudgetTokens ?? 0) > 0
 
 	return (
 		<div>

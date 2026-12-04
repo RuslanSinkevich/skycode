@@ -1,3 +1,4 @@
+import { supportsCompatibleReasoningEffort } from "@shared/api"
 import { DefaultAzureCredential, getBearerTokenProvider } from "@azure/identity"
 import { azureOpenAiDefaultApiVersion, ModelInfo, OpenAiCompatibleModelInfo, openAiModelInfoSaneDefaults } from "@shared/api"
 import OpenAI, { AzureOpenAI } from "openai"
@@ -110,7 +111,7 @@ export class OpenAiHandler implements ApiHandler {
 		const isDeepseekReasoner = modelId.includes("deepseek-reasoner")
 		const isR1FormatRequired = this.options.openAiModelInfo?.isR1FormatRequired ?? false
 		const isReasoningModelFamily =
-			["o1", "o3", "o4", "gpt-5"].some((prefix) => modelId.includes(prefix)) && !modelId.includes("chat")
+			supportsCompatibleReasoningEffort(modelId)
 		// Qwen3/Qwen3.5 models: enable thinking mode so reasoning goes into <think> tags
 		// parsed by ThinkTagStreamParser instead of appearing as plain text.
 		// [SKYCODE] Только по явному запросу: раньше режим включался всем моделям с "qwen3" в id,

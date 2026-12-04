@@ -1,3 +1,5 @@
+import AdvancedBlock from "../AdvancedBlock"
+import BrowserAdvancedBlock from "./advanced/BrowserAdvancedBlock"
 import { VSCodeCheckbox, VSCodeDropdown, VSCodeOption } from "@vscode/webview-ui-toolkit/react"
 import React from "react"
 import { BROWSER_VIEWPORT_PRESETS } from "../../../../../src/shared/BrowserSettings"
@@ -11,7 +13,6 @@ interface BrowserSettingsSectionProps {
 	renderSectionHeader: (tabId: string) => JSX.Element | null
 }
 
-// [SKYCODE] Удалённое подключение, путь к Chrome и аргументы переехали во вкладку «Дополнительно»
 export const BrowserSettingsSection: React.FC<BrowserSettingsSectionProps> = ({ renderSectionHeader }) => {
 	const { t } = useI18n()
 	const { browserSettings, skycodeWebToolsEnabled } = useExtensionState()
@@ -67,11 +68,11 @@ export const BrowserSettingsSection: React.FC<BrowserSettingsSectionProps> = ({ 
 					{/* Master Toggle */}
 					<div style={{ marginBottom: isSubSettingsOpen ? 0 : 10 }}>
 						<VSCodeCheckbox
-							checked={browserSettings.disableToolUse || false}
+							checked={!browserSettings.disableToolUse}
 							onChange={(e) =>
-								updateSetting("browserSettings", { disableToolUse: (e.target as HTMLInputElement).checked })
+								updateSetting("browserSettings", { disableToolUse: !(e.target as HTMLInputElement).checked })
 							}>
-							{t("browser.disableToolUse")}
+							{t("browser.allowToolUse")}
 						</VSCodeCheckbox>
 						<p
 							style={{
@@ -79,7 +80,7 @@ export const BrowserSettingsSection: React.FC<BrowserSettingsSectionProps> = ({ 
 								color: "var(--vscode-descriptionForeground)",
 								margin: "4px 0 0 0px",
 							}}>
-							{t("browser.disableToolUseDescription")}
+							{t("browser.controlDescription")}
 						</p>
 					</div>
 
@@ -119,6 +120,9 @@ export const BrowserSettingsSection: React.FC<BrowserSettingsSectionProps> = ({ 
 						</div>
 					</CollapsibleContent>
 				</div>
+				<AdvancedBlock>
+					<BrowserAdvancedBlock />
+				</AdvancedBlock>
 			</Section>
 		</div>
 	)

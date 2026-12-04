@@ -1,3 +1,4 @@
+import AllowedCommandsField from "../common/AllowedCommandsField"
 import { VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
 import { memo } from "react"
 import AutoApproveMenuItem from "@/components/chat/auto-approve-menu/AutoApproveMenuItem"
@@ -64,6 +65,7 @@ const PermissionsSection = ({ renderSectionHeader }: PermissionsSectionProps) =>
 						{/* [SKYCODE] Команды — выбор одного уровня, а не набор галочек */}
 						<GroupTitle>{t("permissions.commandsGroup")}</GroupTitle>
 						<CommandApprovalModeSelector />
+						<AllowedCommandsField className="mt-2" />
 
 						<GroupSeparator />
 						<GroupTitle>{t("permissions.filesGroup")}</GroupTitle>

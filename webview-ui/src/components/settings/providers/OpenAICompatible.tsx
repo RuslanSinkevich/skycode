@@ -11,7 +11,6 @@ import { BaseUrlField } from "../common/BaseUrlField"
 import { DebouncedTextField } from "../common/DebouncedTextField"
 import { ModelInfoView } from "../common/ModelInfoView"
 import AdvancedBlock from "../AdvancedBlock"
-import ThinkingBudgetSlider from "../ThinkingBudgetSlider"
 import { getModeSpecificFields, normalizeApiConfiguration } from "../utils/providerUtils"
 import { useApiConfigurationHandlers } from "../utils/useApiConfigurationHandlers"
 
@@ -338,8 +337,15 @@ export const OpenAICompatibleProvider = ({ showModelOptions, isPopup, currentMod
 
 			{/* [SKYCODE] Qwen3 раздаётся в основном через свои эндпоинты: слайдер включает режим
 			    размышлений явно. Раньше он включался сам по имени модели, без спроса. */}
-			{showModelOptions && selectedModelId.toLowerCase().includes("qwen3") && (
-				<ThinkingBudgetSlider currentMode={currentMode} />
+			{showModelOptions && /qwen-?3/i.test(selectedModelId) && (
+				<VSCodeCheckbox
+					checked={(getModeSpecificFields(apiConfiguration, currentMode).thinkingBudgetTokens ?? 0) > 0}
+					onChange={(e) => handleModeFieldChange(
+						{ plan: "planModeThinkingBudgetTokens", act: "actModeThinkingBudgetTokens" },
+						(e.target as HTMLInputElement).checked ? 1024 : 0, currentMode,
+					)}>
+					{t("provider.qwenThinking")}
+				</VSCodeCheckbox>
 			)}
 
 			{showModelOptions && (

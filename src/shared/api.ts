@@ -1955,3 +1955,7 @@ export const qwenWebModels = {
 } as const satisfies Record<string, ModelInfo>
 export type QwenWebModelId = keyof typeof qwenWebModels
 export const qwenWebDefaultModelId: QwenWebModelId = "qwen3-max"
+
+export function supportsCompatibleReasoningEffort(modelId: string): boolean {
+	return ["o1", "o3", "o4", "gpt-5"].some((prefix) => modelId.includes(prefix)) && !modelId.includes("chat")
+}

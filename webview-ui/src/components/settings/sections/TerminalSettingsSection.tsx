@@ -1,8 +1,9 @@
+import AdvancedBlock from "../AdvancedBlock"
+import TerminalAdvancedBlock from "./advanced/TerminalAdvancedBlock"
 import { VSCodeDropdown, VSCodeOption } from "@vscode/webview-ui-toolkit/react"
 import React from "react"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useI18n } from "@/i18n"
-import AllowedCommandsField from "../common/AllowedCommandsField"
 import Section from "../Section"
 import TerminalOutputLineLimitSlider from "../TerminalOutputLineLimitSlider"
 import { updateSetting } from "../utils/settingsHandlers"
@@ -44,9 +45,10 @@ export const TerminalSettingsSection: React.FC<TerminalSettingsSectionProps> = (
 						</p>
 					</div>
 					<TerminalOutputLineLimitSlider />
-
-					<AllowedCommandsField className="mt-5" />
 				</div>
+				<AdvancedBlock>
+					<TerminalAdvancedBlock />
+				</AdvancedBlock>
 			</Section>
 		</div>
 	)

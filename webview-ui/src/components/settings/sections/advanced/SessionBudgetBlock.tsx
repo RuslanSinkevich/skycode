@@ -9,7 +9,7 @@ type Mode = "auto" | "strong" | "medium" | "weak" | "custom"
 /** [SKYCODE] Бюджет сессии: бывшая вкладка, теперь блок во вкладке «Дополнительно» */
 const SessionBudgetBlock = () => {
 	const { t } = useI18n()
-	const { sessionBudgetMode, customMaxToolCallsPerTurn, customMaxConsecutiveReadOnlyTools, customForceCompactAfterSteps } =
+	const { useAutoCondense, sessionBudgetMode, customMaxToolCallsPerTurn, customMaxConsecutiveReadOnlyTools, customForceCompactAfterSteps } =
 		useExtensionState()
 
 	const mode: Mode = (sessionBudgetMode as Mode) || "auto"
@@ -85,7 +85,7 @@ const SessionBudgetBlock = () => {
 						</p>
 					</div>
 
-					<div>
+					{useAutoCondense && <div>
 						<label className="block text-sm font-medium mb-1" htmlFor="session-budget-compact">
 							{t("sessionBudget.forceCompactAfterSteps")}
 						</label>
@@ -103,7 +103,7 @@ const SessionBudgetBlock = () => {
 						<p className="text-xs mt-[4px] text-(--vscode-descriptionForeground)">
 							{t("sessionBudget.forceCompactAfterStepsDescription")}
 						</p>
-					</div>
+					</div>}
 				</>
 			)}
 
