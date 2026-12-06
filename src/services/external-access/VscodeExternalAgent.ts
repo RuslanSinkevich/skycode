@@ -1,12 +1,14 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import type { Controller } from "../../core/controller"
 import type { Task } from "../../core/task"
+import { Logger } from "../../shared/services/Logger"
 import { deriveExternalAgentStatus } from "./agentStatus"
-import type { ExternalAgentHandle, ExternalAgentLauncher } from "./ExternalAgentTasks"
+import type { AgentApproval, ExternalAgentHandle, ExternalAgentLauncher } from "./ExternalAgentTasks"
 
 /**
  * A remote request is only a proposal. The local operator sees the exact prompt
- * and explicitly starts a normal Skycode task. No approval response is exposed.
+ * unless a locally selected trust mode permits the launch. Delegated decisions
+ * are limited to the exact pending command of the owned Task.
  * Existing tool permissions, hooks, providers and auto-approval settings apply;
  * this is deliberately not a read-only or filesystem sandbox.
  */
@@ -21,6 +23,7 @@ export function createVscodeExternalAgent(
 	approvedRoot: string,
 	host: ExternalAgentHost,
 	requiresApproval = true,
+	delegatesApprovals = false,
 ): ExternalAgentLauncher {
 	const workspaceMatches = () => host.workspaceMatches()
 	return async (prompt, signal) => {
@@ -63,6 +66,26 @@ export function createVscodeExternalAgent(
 			const makeHandle = (afterTs?: number): ExternalAgentHandle => {
 				let receipt: number | undefined
 				const owned = () => controller.sessionManager.get(sessionId)?.task === ownedTask
+				const pending = () => {
+					if (!workspaceMatches() || !owned() || settled || ownedTask.taskState.abort || ownedTask.taskState.abandoned ||
+						controller.stateManager.getGlobalSettingsKey("mode") !== expectedMode) return undefined
+					const last = ownedTask.messageStateHandler.getSkycodeMessages().at(-1)
+					if (!last || last.type !== "ask" || !last.ask || last.partial ||
+						last.ask === "completion_result" || last.ask === "resume_task" || last.ask === "resume_completed_task") return undefined
+					const gateId = ownedTask.approvalGate.pendingId(last.ts, last.ask)
+					if (!gateId) return undefined
+					const detail = last.ask === "command" && typeof last.text === "string" &&
+						Buffer.byteLength(last.text, "utf8") <= 8192 && !/[\x00-\x1f\x7f-\x9f\p{Cf}]/u.test(last.text)
+						? last.text : undefined
+					const id = createHash("sha256").update(JSON.stringify([gateId, last.ask, last.text])).digest("hex")
+					const canApprove = delegatesApprovals && last.ask === "command" && !!detail
+					const approval: AgentApproval = {
+						id, type: last.ask, canApprove, detail,
+						requiredApprover: canApprove ? "external_controller" : "local_user",
+						reason: canApprove ? "Exact command requires delegated approval" : "Local Skycode approval required",
+					}
+					return { approval, gateId, ts: last.ts }
+				}
 				const ready = () => {
 					const last = ownedTask.messageStateHandler.getSkycodeMessages().at(-1)
 					return workspaceMatches() && owned() && !settled && !ownedTask.taskState.abort &&
@@ -90,6 +113,15 @@ export function createVscodeExternalAgent(
 						}
 						return { ...state, progress: last ? { timestamp: last.ts, kind: last.type === "ask" ? last.ask ?? "ask" : last.say ?? "say" } : undefined }
 					},
+					getApproval: () => pending()?.approval,
+					decideApproval: (id, decision) => {
+						const current = pending()
+						if (!current || !current.approval.canApprove || current.approval.id !== id) return false
+						const accepted = ownedTask.approvalGate.resolvePending(current.ts, current.approval.type, current.gateId,
+							{ response: decision === "approve" ? "yesButtonClicked" : "noButtonClicked" })
+						if (accepted) Logger.info("[Skycode External Access] command decision", { sessionId, approvalId: id, decision })
+						return accepted
+					},
 					canContinue: ready,
 					continue: async (nextPrompt, nextSignal) => {
 						if (nextSignal.aborted || !ready() || controller.stateManager.getGlobalSettingsKey("mode") !== expectedMode) return undefined
@@ -100,7 +132,8 @@ export function createVscodeExternalAgent(
 						)
 						if (!approved || nextSignal.aborted || !ready() || controller.stateManager.getGlobalSettingsKey("mode") !== expectedMode) return undefined
 						const previousTs = receipt!
-						await ownedTask.handleWebviewAskResponse("messageResponse", nextPrompt, undefined, undefined, String(previousTs))
+						const gateId = ownedTask.approvalGate.pendingId(previousTs, "completion_result")
+						if (!gateId || !ownedTask.approvalGate.resolvePending(previousTs, "completion_result", gateId, { response: "messageResponse", text: nextPrompt })) return undefined
 						return makeHandle(previousTs)
 					},
 					cancel: () => controller.stopExternalTask(sessionId, ownedTask),

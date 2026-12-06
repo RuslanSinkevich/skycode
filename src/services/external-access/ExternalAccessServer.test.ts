@@ -5,6 +5,47 @@ import { describe, it } from "mocha"
 import { ExternalAccessServer } from "./ExternalAccessServer"
 
 describe("ExternalAccessServer", () => {
+	it("requires local opt-in and rejects replay or cross-job delegated approval", async function () {
+		this.timeout(5000)
+		for (const delegated of [false, true]) {
+			const server = new ExternalAccessServer({ workspace: () => [] })
+			let pending = true
+			const approvalId = "a".repeat(64)
+			try {
+				const { port, token } = await server.start(undefined, async () => ({
+					sessionId: "owned-session", taskId: "owned-task",
+					snapshot: () => ({ status: pending ? "awaiting_user" : "completed", awaiting: pending ? "command" : undefined }),
+					cancel: async () => {},
+					getApproval: () => pending ? { id: approvalId, type: "command", detail: "git status", canApprove: delegated, requiredApprover: delegated ? "external_controller" : "local_user", reason: "test" } : undefined,
+					decideApproval: (id) => {
+						if (!pending || id !== approvalId) return false
+						pending = false
+						return true
+					},
+				}), false, 0, delegated)
+				const base = "http://127.0.0.1:" + port
+				const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" }
+				const health = await (await fetch(base + "/health", { headers })).json()
+				assert.equal(health.agentDelegatedApprovals, delegated)
+				const accepted = await fetch(base + "/agent/tasks", { method: "POST", headers, body: '{"prompt":"test"}' })
+				const { id } = await accepted.json()
+				const endpoint = base + "/agent/tasks/" + id + "/approvals/" + approvalId + "/approve"
+				let receipt
+				for (let i = 0; i < 80; i++) {
+					receipt = await (await fetch(base + "/agent/tasks/" + id, { headers })).json()
+					if (receipt.approval) break
+					await delay(25)
+				}
+				assert.equal(receipt?.approval?.detail, "git status")
+				assert.equal(receipt?.approval?.canApprove, delegated)
+				assert.equal((await fetch(endpoint, { method: "POST" })).status, 401)
+				assert.equal((await fetch(endpoint.replace(id, "00000000-0000-4000-8000-000000000001"), { method: "POST", headers })).status, delegated ? 409 : 403)
+				assert.equal((await fetch(endpoint, { method: "POST", headers })).status, delegated ? 200 : 403)
+				assert.equal((await fetch(endpoint, { method: "POST", headers })).status, delegated ? 409 : 403)
+				assert.equal(pending, !delegated)
+			} finally { server.dispose() }
+		}
+	})
 	it("authenticates metadata and leaves analysis disabled by default", async () => {
 		const server = new ExternalAccessServer({ workspace: () => [{ name: "test", path: "/test" }] })
 		try {

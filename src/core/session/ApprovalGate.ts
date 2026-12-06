@@ -12,6 +12,7 @@
  * - Несколько pending approvals одновременно (будущее)
  */
 
+import { randomUUID } from "node:crypto"
 import type { SkycodeAskResponse } from "@shared/WebviewMessage"
 import { Logger } from "@/shared/services/Logger"
 
@@ -29,6 +30,7 @@ export interface AskResult {
 
 /** Внутренняя запись pending approval */
 interface PendingAsk {
+	id: string
 	resolve: (result: AskResult) => void
 	reject: (error: Error) => void
 	type: string
@@ -81,6 +83,7 @@ export class ApprovalGate {
 
 		return new Promise<AskResult>((resolve, reject) => {
 			this.pending.set(askTs, {
+				id: randomUUID(),
 				resolve,
 				reject,
 				type,
@@ -140,6 +143,21 @@ export class ApprovalGate {
 		// No pending ask at all — queue for later delivery
 		Logger.log(`[ApprovalGate] No pending ask found, queueing early response: ${response}`)
 		this.earlyResponses.push({ response, text, images, files })
+		return true
+	}
+
+	/** Exact live identity; external decisions must never enter the early-response queue. */
+	pendingId(askTs: number, type: string): string | undefined {
+		const entry = this.pending.get(askTs)
+		return entry?.type === type ? entry.id : undefined
+	}
+
+	resolvePending(askTs: number, type: string, id: string, result: AskResult): boolean {
+		const entry = this.pending.get(askTs)
+		if (!entry || entry.type !== type || entry.id !== id) return false
+		this.pending.delete(askTs)
+		this.lastAcceptedAsk = askTs
+		entry.resolve(result)
 		return true
 	}
 

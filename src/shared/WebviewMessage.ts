@@ -21,7 +21,7 @@ export interface WebviewMessage {
 	}
 	// Indexing: execute command
 	indexingCommandAction?: "reindex" | "clear" | "pause" | "resume" | "clearEmbeddingCache"
-	externalAccessCommand?: { action: "status" | "start" | "stop" | "copy" | "save"; mode?: "confirm" | "trusted" | "metadata" | "analysis"; port?: number }
+	externalAccessCommand?: { action: "status" | "start" | "stop" | "copy" | "save"; mode?: "confirm" | "trusted" | "metadata" | "analysis" | "full"; port?: number }
 }
 
 export type GrpcRequest = {

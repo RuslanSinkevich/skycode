@@ -81,9 +81,10 @@ export class ExternalAccessServer {
 		}
 	}
 
-	async start(createRunner?: () => ExternalAnalysisRunner, launchAgent?: ExternalAgentLauncher, requiresApproval = true, port = 0): Promise<{ port: number; token: string }> {
+	async start(createRunner?: () => ExternalAnalysisRunner, launchAgent?: ExternalAgentLauncher, requiresApproval = true, port = 0, delegatesApprovals = false): Promise<{ port: number; token: string }> {
 		if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid port")
 		if (this.server || this.tasks?.busy || this.agentTasks?.busy) throw new Error("External access already enabled or draining")
+		if (delegatesApprovals && (!launchAgent || requiresApproval)) throw new Error("Invalid delegated approval mode")
 		if (createRunner && launchAgent) throw new Error("Choose one external access mode")
 		const tasks = createRunner ? new ExternalAnalysisTasks(createRunner) : undefined
 		const agentTasks = launchAgent ? new ExternalAgentTasks(launchAgent, undefined, undefined, requiresApproval) : undefined
@@ -96,7 +97,7 @@ export class ExternalAccessServer {
 			res.setHeader("Cache-Control", "no-store")
 			res.setHeader("Connection", "close")
 			res.setHeader("X-Content-Type-Options", "nosniff")
-			void this.handle(server, expected, tasks, agentTasks, requiresApproval, req, res).catch((error: unknown) => {
+			void this.handle(server, expected, tasks, agentTasks, requiresApproval, delegatesApprovals, req, res).catch((error: unknown) => {
 				req.resume()
 				if (error instanceof RequestError) reply(res, error.status, { error: error.message })
 				else reply(res, 500, { error: "Request failed" })
@@ -142,7 +143,7 @@ export class ExternalAccessServer {
 	}
 
 	private async handle(
-		server: Server, expected: Buffer, tasks: ExternalAnalysisTasks | undefined, agentTasks: ExternalAgentTasks | undefined, requiresApproval: boolean, req: IncomingMessage, res: ServerResponse,
+		server: Server, expected: Buffer, tasks: ExternalAnalysisTasks | undefined, agentTasks: ExternalAgentTasks | undefined, requiresApproval: boolean, delegatesApprovals: boolean, req: IncomingMessage, res: ServerResponse,
 	): Promise<void> {
 		const address = server.address()
 		if (this.server !== server || !address || typeof address === "string" ||
@@ -155,8 +156,8 @@ export class ExternalAccessServer {
 		}
 		if (req.method === "GET" && req.url === "/health") {
 			reply(res, 200, { protocol: 1, instanceId: this.instanceId,
-				capabilities: agentTasks ? ["health", "workspace", "agentTasks", "agentSessions", "agentEvents"] : tasks ? ["health", "workspace", "analysisTasks"] : ["health", "workspace"],
-				agentExecution: !!agentTasks, analysisOnly: !!tasks, agentRequiresLocalApproval: !!agentTasks && requiresApproval, agentTrustedSession: !!agentTasks && !requiresApproval, agentSandbox: false })
+				capabilities: agentTasks ? ["health", "workspace", "agentTasks", "agentSessions", "agentEvents", "agentApprovals"] : tasks ? ["health", "workspace", "analysisTasks"] : ["health", "workspace"],
+				agentExecution: !!agentTasks, analysisOnly: !!tasks, agentRequiresLocalApproval: !!agentTasks && requiresApproval, agentTrustedSession: !!agentTasks && !requiresApproval, agentDelegatedApprovals: !!agentTasks && delegatesApprovals, agentSandbox: false })
 			return
 		}
 		if (req.method === "GET" && req.url === "/workspace") {
@@ -186,6 +187,17 @@ export class ExternalAccessServer {
 				throw new RequestError(409, "Session is not continuable")
 			}
 			reply(res, 202, agentTasks.submit(prompt, continuation?.[1]))
+			return
+		}
+		const decisionMatch = /^\/agent\/tasks\/([0-9a-f-]{36})\/approvals\/([0-9a-f]{64})\/(approve|reject)$/.exec(req.url ?? "")
+		if (decisionMatch) {
+			if (req.method !== "POST") throw new RequestError(405, "Method not allowed")
+			if (!agentTasks || !delegatesApprovals) throw new RequestError(403, "Delegated approval disabled")
+			if (!agentTasks.decideApproval(decisionMatch[1], decisionMatch[2], decisionMatch[3] === "approve" ? "approve" : "reject")) {
+				throw new RequestError(409, "Approval is no longer pending or not delegated")
+			}
+			req.resume()
+			reply(res, 200, agentTasks.get(decisionMatch[1]))
 			return
 		}
 		const eventMatch = /^\/agent\/tasks\/([0-9a-f-]{36})\/events$/.exec(req.url ?? "")

@@ -16,6 +16,31 @@ describe('ApprovalGate', () => {
     ;(await gate.waitForResponse(1, 'A')).text!.should.equal('for A')
   })
 
+  describe('exact delegated approval', () => {
+    it('never queues an early or stale external decision', async () => {
+      gate.resolvePending(10, 'command', 'unknown', { response: 'yesButtonClicked' }).should.be.false()
+      const waiting = gate.waitForResponse(10, 'command')
+      const id = gate.pendingId(10, 'command')!
+      gate.hasPending.should.be.true()
+      gate.resolvePending(10, 'tool', id, { response: 'yesButtonClicked' }).should.be.false()
+      gate.resolvePending(10, 'command', 'wrong', { response: 'yesButtonClicked' }).should.be.false()
+      gate.resolvePending(10, 'command', id, { response: 'noButtonClicked' }).should.be.true()
+      ;(await waiting).response.should.equal('noButtonClicked')
+      gate.resolvePending(10, 'command', id, { response: 'yesButtonClicked' }).should.be.false()
+      const next = gate.waitForResponse(11, 'command')
+      gate.resolvePending(11, 'command', id, { response: 'yesButtonClicked' }).should.be.false()
+      gate.handleResponse('noButtonClicked', undefined, undefined, undefined, 11)
+      ;(await next).response.should.equal('noButtonClicked')
+    })
+    it('rejects a delegated response after the local user answered', async () => {
+      const waiting = gate.waitForResponse(12, 'command')
+      const id = gate.pendingId(12, 'command')!
+      gate.handleResponse('noButtonClicked', undefined, undefined, undefined, 12)
+      gate.resolvePending(12, 'command', id, { response: 'yesButtonClicked' }).should.be.false()
+      ;(await waiting).response.should.equal('noButtonClicked')
+    })
+  })
+
   describe('normal flow: waitForResponse + handleResponse', () => {
     it('should resolve when handleResponse is called after waitForResponse', async () => {
       const ts = Date.now()

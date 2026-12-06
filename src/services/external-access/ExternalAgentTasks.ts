@@ -10,11 +10,21 @@ export interface AgentSnapshot {
 	error?: string
 	progress?: { kind: string; timestamp: number }
 }
+export interface AgentApproval {
+	id: string
+	type: string
+	requiredApprover: "local_user" | "external_controller"
+	canApprove: boolean
+	reason: string
+	detail?: string
+}
 export interface ExternalAgentHandle {
 	sessionId: string
 	taskId: string
 	snapshot(): AgentSnapshot
 	cancel(): Promise<void>
+	getApproval?(): AgentApproval | undefined
+	decideApproval?(id: string, decision: "approve" | "reject"): boolean
 	canContinue?(): boolean
 	continue?(prompt: string, signal: AbortSignal): Promise<ExternalAgentHandle | undefined>
 }
@@ -23,6 +33,7 @@ export type AgentJobStatus = AgentStatus | "awaiting_launch_approval" | "rejecte
 export interface ExternalAgentJob {
 	id: string
 	status: AgentJobStatus
+	approval?: AgentApproval
 	createdAt: number
 	finishedAt?: number
 	sessionId?: string
@@ -48,6 +59,7 @@ const DEFAULT_POLL_MS = 250
 type ActiveJob = {
 	job: ExternalAgentJob
 	controller: AbortController
+	handle?: ExternalAgentHandle
 	stopReason?: "cancelled" | "timed_out"
 	timer?: ReturnType<typeof setTimeout>
 }
@@ -135,7 +147,19 @@ export class ExternalAgentTasks {
 
 	get(id: string): ExternalAgentJob | undefined {
 		const job = this.jobs.get(id)
-		return job && { ...job }
+		const active = this.active
+		const approval = !this.closed && active?.job.id === id && !active.controller.signal.aborted ? active.handle?.getApproval?.() : undefined
+		return job && { ...job, approval }
+	}
+
+	decideApproval(jobId: string, approvalId: string, decision: "approve" | "reject"): boolean {
+		const active = this.active
+		if (this.closed || active?.job.id !== jobId || active.controller.signal.aborted) return false
+		if (!active.handle?.decideApproval?.(approvalId, decision)) return false
+		active.job.status = "running"
+		active.job.awaiting = undefined
+		this.record(active.job, { kind: "approval_" + decision, timestamp: Date.now() })
+		return true
 	}
 
 	cancel(id: string): ExternalAgentJob | undefined {
@@ -164,6 +188,7 @@ export class ExternalAgentTasks {
 				if (!signal.aborted) job.status = "rejected"
 				return
 			}
+			active.handle = handle
 			job.sessionId = handle.sessionId
 			job.taskId = handle.taskId
 			while (!signal.aborted) {

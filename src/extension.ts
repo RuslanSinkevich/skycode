@@ -131,7 +131,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	let connection: { port: number; token: string; mode: string } | undefined
 	const externalStatus = () => {
 		const status = externalAccess.status()
-		return { ...status, mode: status.running ? connection?.mode : undefined, trusted: status.running && connection?.mode === "Enable trusted agent" }
+		return { ...status, mode: status.running ? connection?.mode : undefined, trusted: status.running && connection?.mode === "Enable trusted agent", delegated: status.running && connection?.mode === "Enable full access" }
 	}
 	let lastAccessState = ""
 	const updateExternalIcon = () => {
@@ -206,9 +206,9 @@ export async function activate(context: vscode.ExtensionContext) {
 				const allowAnalysis = !!provider && supported.has(provider)
 				const folders = vscode.workspace.workspaceFolders
 				const agentRoot = folders?.length === 1 ? folders[0].uri.fsPath : undefined
-				const modes = ["Metadata only", ...(allowAnalysis ? ["Enable analysis"] : []), ...(agentRoot ? ["Enable agent", "Enable trusted agent"] : [])]
-				const requested = requestedMode === "confirm" ? "Enable agent" : requestedMode === "trusted" ? "Enable trusted agent" : requestedMode === "analysis" ? "Enable analysis" : requestedMode === "metadata" ? "Metadata only" : undefined
-				const detail = "Workspace: " + (agentRoot ?? "multiple folders") + "\nAnalysis uses caller text only. Agent modes use the normal model, tools, hooks and auto-approval settings; they are not a sandbox. Trusted agent permits external tasks without confirming each prompt until disconnect or workspace change. Tool approvals still follow local settings."
+				const modes = ["Metadata only", ...(allowAnalysis ? ["Enable analysis"] : []), ...(agentRoot ? ["Enable agent", "Enable trusted agent", "Enable full access"] : [])]
+				const requested = requestedMode === "confirm" ? "Enable agent" : requestedMode === "trusted" ? "Enable trusted agent" : requestedMode === "full" ? "Enable full access" : requestedMode === "analysis" ? "Enable analysis" : requestedMode === "metadata" ? "Metadata only" : undefined
+				const detail = "Workspace: " + (agentRoot ?? "multiple folders") + "\nAnalysis uses caller text only. Agent modes use the normal model, tools, hooks and auto-approval settings; they are not a sandbox. Trusted agent permits external tasks without confirming each prompt until disconnect or workspace change. Tool approvals still follow local settings. Full access delegates individual terminal command confirmations to the paired client; commands run with your OS permissions. Other approval types remain local. The client can see pending command text. This is not YOLO and not a sandbox."
 				if (requestedMode !== undefined && (!requested || !modes.includes(requested))) return
 				const mode = requested
 					? (await vscode.window.showWarningMessage(requested + "?", { modal: true, detail }, "Enable")) === "Enable" ? requested : undefined
@@ -237,7 +237,10 @@ export async function activate(context: vscode.ExtensionContext) {
 						abort: () => api.abort(),
 					}
 				} : undefined
-				const launchAgent = (mode === "Enable agent" || mode === "Enable trusted agent") && agentRoot
+				const delegated = mode === "Enable full access"
+				if (delegated && await vscode.window.showWarningMessage("Delegate terminal approvals to the paired client?", { modal: true, detail: "The paired client can approve exact pending commands in its own tasks. Commands execute with your OS permissions. Keep the pairing private. Disconnect to revoke access." }, "Delegate commands") !== "Delegate commands") return
+				if (revision !== externalAccessRevision || !vscode.workspace.isTrusted) return
+				const launchAgent = (mode === "Enable agent" || mode === "Enable trusted agent" || delegated) && agentRoot
 					? createVscodeExternalAgent(webview.controller, agentRoot, {
 						workspaceMatches: () => {
 							const current = vscode.workspace.workspaceFolders
@@ -253,10 +256,10 @@ export async function activate(context: vscode.ExtensionContext) {
 						},
 						confirm: async (message, detail) =>
 							(await vscode.window.showWarningMessage(message, { modal: true, detail }, "Start task")) === "Start task",
-					}, mode !== "Enable trusted agent")
+					}, mode === "Enable agent", delegated)
 					: undefined
-				if ((mode === "Enable agent" || mode === "Enable trusted agent") && !launchAgent) return
-				const started = await externalAccess.start(createRunner, launchAgent, mode !== "Enable trusted agent", port)
+				if ((mode === "Enable agent" || mode === "Enable trusted agent" || delegated) && !launchAgent) return
+				const started = await externalAccess.start(createRunner, launchAgent, mode === "Enable agent", port, delegated)
 				if (revision !== externalAccessRevision || !externalAccess.isRunning(started.token)) return
 				connection = { ...started, mode }
 				updateExternalIcon()

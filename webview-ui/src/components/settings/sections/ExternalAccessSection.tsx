@@ -5,7 +5,7 @@ import { PLATFORM_CONFIG } from "@/config/platform.config"
 import { useI18n } from "@/i18n"
 
 type Command = NonNullable<WebviewMessage["externalAccessCommand"]>
-type Status = { running?: boolean; busy?: boolean; port?: number; mode?: string; trusted?: boolean; error?: boolean }
+type Status = { running?: boolean; busy?: boolean; port?: number; mode?: string; trusted?: boolean; delegated?: boolean; error?: boolean }
 
 function send(action: Command["action"], options?: Pick<Command, "mode" | "port">) {
 	PLATFORM_CONFIG.postMessage({ type: "externalAccessCommand", externalAccessCommand: { action, ...options } })
@@ -16,7 +16,7 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 	const ru = locale === "ru"
 	const label = (en: string, russian: string) => ru ? russian : en
 	const [state, setState] = useState<Status>({})
-	const [mode, setMode] = useState<NonNullable<Command["mode"]>>("confirm")
+	const [mode, setMode] = useState<NonNullable<Command["mode"]>>("trusted")
 	const [port, setPort] = useState("0")
 	useEffect(() => {
 		const receive = (event: MessageEvent) => {
@@ -41,18 +41,20 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 					<span aria-hidden="true" className="inline-block size-2 rounded-full" style={{ backgroundColor: state.error ? "var(--vscode-errorForeground)" : state.busy ? "var(--vscode-editorWarning-foreground)" : state.running ? "var(--vscode-testing-iconPassed)" : "var(--vscode-descriptionForeground)" }} />
 					<strong>{state.error ? label("Status unavailable", "Статус недоступен") : state.busy ? label("Busy", "Выполняется задача") : state.running ? label("Enabled", "Включено") : label("Disabled", "Выключено")}</strong>
 				</div>
-				{state.running && <div className="text-xs opacity-80">http://127.0.0.1:{state.port} · {state.trusted ? label("Trusted session", "Доверенная сессия") : state.mode}</div>}
+				{state.running && <div className="text-xs opacity-80">http://127.0.0.1:{state.port} · {state.delegated ? label("Full access (commands)", "Полный доступ (команды)") : state.trusted ? label("Trusted session", "Доверенная сессия") : state.mode}</div>}
 			</div>
 			<label className="flex flex-col gap-1 text-sm">
 				{label("Access mode", "Режим доступа")}
 				<select className={controlClass} disabled={state.running || state.busy} value={mode} onChange={(event) => setMode(event.target.value as NonNullable<Command["mode"]>)}>
-					<option value="confirm">{label("Confirm each agent task", "Подтверждать каждую задачу")}</option>
-					<option value="trusted">{label("Trusted session", "Доверенная сессия")}</option>
 					<option value="metadata">{label("Metadata only", "Только метаданные")}</option>
 					<option value="analysis">{label("Text analysis only", "Только анализ текста")}</option>
+					<option value="confirm">{label("Confirm each agent task", "Подтверждать каждую задачу")}</option>
+					<option value="trusted">{label("Trusted session", "Доверенная сессия")}</option>
+					<option value="full">{label("Full access (commands)", "Полный доступ (команды)")}</option>
 				</select>
 			</label>
 			<p className="m-0 text-xs opacity-80">{label("Trusted mode requires a one-time local confirmation. Normal Skycode tool permissions still apply; this is not a sandbox.", "Доверенный режим требует однократного локального подтверждения. Обычные разрешения инструментов Skycode сохраняются; это не песочница.")}</p>
+			{mode === "full" && <p className="m-0 text-xs" style={{ color: "var(--vscode-editorWarning-foreground)" }}>{label("The paired client can decide individual terminal approvals. Other approvals remain local. Commands run with your OS permissions.", "Сопряжённый клиент может подтверждать отдельные терминальные команды. Остальные разрешения остаются локальными. Команды выполняются с правами пользователя ОС.")}</p>}
 			<label className="flex flex-col gap-1 text-sm">
 				{label("Port (0 = automatic)", "Порт (0 — автоматически)")}
 				<input className={controlClass} type="number" min={0} max={65535} disabled={state.running || state.busy} value={port} onChange={(event) => setPort(event.target.value)} />
