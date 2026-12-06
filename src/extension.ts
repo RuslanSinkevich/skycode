@@ -2,6 +2,9 @@
 // Import the module and reference it with the alias vscode in your code below
 
 import assert from "node:assert"
+import { randomUUID } from "node:crypto"
+import { mkdir, rename, rm, writeFile } from "node:fs/promises"
+import { homedir } from "node:os"
 import { ExternalAccessServer } from "./services/external-access/ExternalAccessServer"
 import { createVscodeExternalAgent } from "./services/external-access/VscodeExternalAgent"
 import { buildApiHandler } from "./core/api"
@@ -125,13 +128,72 @@ export async function activate(context: vscode.ExtensionContext) {
 		})),
 	})
 	let externalAccessRevision = 0
+	let connection: { port: number; token: string; mode: string } | undefined
+	const externalStatus = () => {
+		const status = externalAccess.status()
+		return { ...status, mode: status.running ? connection?.mode : undefined, trusted: status.running && connection?.mode === "Enable trusted agent" }
+	}
+	let lastAccessState = ""
+	const updateExternalIcon = () => {
+		const state = externalStatus()
+		const icon = state.busy ? "busy" : state.running ? "on" : "off"
+		if (lastAccessState !== icon) {
+			lastAccessState = icon
+			void vscode.commands.executeCommand("setContext", "skycode.externalAccess.state", icon)
+		}
+	}
+	updateExternalIcon()
+	const accessTimer = setInterval(updateExternalIcon, 1000)
 	const stopExternalAccess = () => {
 		externalAccessRevision++
+		connection = undefined
 		externalAccess.dispose()
+		updateExternalIcon()
+	}
+	const openExternalSettings = async () => {
+		await webview.getWebview()?.webview.postMessage({ type: "externalAccessOpenSettings" })
+	}
+	const copyExternalConnection = async () => {
+		const current = connection
+		if (!current || !externalAccess.isRunning(current.token)) return
+		await vscode.env.clipboard.writeText(JSON.stringify({ url: "http://127.0.0.1:" + current.port, token: current.token }))
+		void vscode.window.showInformationMessage("Skycode: connection details copied. Keep the token private.")
+	}
+	const saveExternalConnection = async () => {
+		const current = connection
+		if (!current || !externalAccess.isRunning(current.token)) return
+		try {
+			const folder = vscode.workspace.workspaceFolders?.[0]
+			const suggested = (folder?.name ?? "skycode").toLowerCase().replace(/[^a-z0-9-]/g, "-")
+			const pairDir = path.join(homedir(), ".codex-bridge", "skycode-pairings")
+			// Creating the pairing directory and writing a token are explicit local UI actions.
+			await mkdir(pairDir, { recursive: true, mode: 0o700 })
+			const file = await vscode.window.showSaveDialog({
+				defaultUri: vscode.Uri.file(path.join(pairDir, suggested + ".json")),
+				filters: { JSON: ["json"] },
+				saveLabel: "Save private connection file",
+			})
+			if (!file || file.scheme !== "file" || !externalAccess.isRunning(current.token) || connection !== current) return
+			const temp = path.join(path.dirname(file.fsPath), ".skycode-pairing-" + randomUUID() + ".tmp")
+			try {
+				await writeFile(temp, JSON.stringify({ url: "http://127.0.0.1:" + current.port, token: current.token }), { mode: 0o600, flag: "wx" })
+				if (!externalAccess.isRunning(current.token) || connection !== current) return
+				await rename(temp, file.fsPath)
+				void vscode.window.showInformationMessage("Skycode: private connection file saved.")
+			} finally { await rm(temp, { force: true }).catch(() => {}) }
+		} catch {
+			void vscode.window.showErrorMessage("Skycode: could not save the connection file.")
+		}
 	}
 	context.subscriptions.push(
-		{ dispose: stopExternalAccess },
-		vscode.commands.registerCommand("skycode.externalAccess.start", async () => {
+		{ dispose: () => { clearInterval(accessTimer); stopExternalAccess() } },
+		vscode.commands.registerCommand("skycode.externalAccess.status", externalStatus),
+		vscode.commands.registerCommand("skycode.externalAccess.openSettings", openExternalSettings),
+		vscode.commands.registerCommand("skycode.externalAccess.openSettingsOn", openExternalSettings),
+		vscode.commands.registerCommand("skycode.externalAccess.openSettingsBusy", openExternalSettings),
+		vscode.commands.registerCommand("skycode.externalAccess.copy", copyExternalConnection),
+		vscode.commands.registerCommand("skycode.externalAccess.save", saveExternalConnection),
+		vscode.commands.registerCommand("skycode.externalAccess.start", async (requestedMode?: string, requestedPort?: number) => {
 			if (!vscode.workspace.isTrusted || !vscode.workspace.workspaceFolders?.length) {
 				void vscode.window.showWarningMessage("Skycode: external access requires a trusted workspace.")
 				return
@@ -144,16 +206,15 @@ export async function activate(context: vscode.ExtensionContext) {
 				const allowAnalysis = !!provider && supported.has(provider)
 				const folders = vscode.workspace.workspaceFolders
 				const agentRoot = folders?.length === 1 ? folders[0].uri.fsPath : undefined
-				const mode = await vscode.window.showWarningMessage(
-					"Choose Skycode external access permissions.",
-					{
-						modal: true,
-						detail: "Analysis sends only caller text to the configured Plan provider. Agent mode opens a real Skycode task after local approval of each prompt; it uses the normal model, tools, hooks and auto-approval settings. Agent mode is not a sandbox and requires exactly one trusted workspace folder and local Act or Debug mode.",
-					},
-					"Metadata only",
-					...(allowAnalysis ? ["Enable analysis"] : []),
-					...(agentRoot ? ["Enable agent"] : []),
-				)
+				const modes = ["Metadata only", ...(allowAnalysis ? ["Enable analysis"] : []), ...(agentRoot ? ["Enable agent", "Enable trusted agent"] : [])]
+				const requested = requestedMode === "confirm" ? "Enable agent" : requestedMode === "trusted" ? "Enable trusted agent" : requestedMode === "analysis" ? "Enable analysis" : requestedMode === "metadata" ? "Metadata only" : undefined
+				const detail = "Workspace: " + (agentRoot ?? "multiple folders") + "\nAnalysis uses caller text only. Agent modes use the normal model, tools, hooks and auto-approval settings; they are not a sandbox. Trusted agent permits external tasks without confirming each prompt until disconnect or workspace change. Tool approvals still follow local settings."
+				if (requestedMode !== undefined && (!requested || !modes.includes(requested))) return
+				const mode = requested
+					? (await vscode.window.showWarningMessage(requested + "?", { modal: true, detail }, "Enable")) === "Enable" ? requested : undefined
+					: await vscode.window.showWarningMessage("Choose Skycode external access permissions.", { modal: true, detail }, ...modes)
+				const port = requestedPort ?? 0
+				if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid port")
 				if (!mode || revision !== externalAccessRevision) return
 				if (!vscode.workspace.isTrusted || !vscode.workspace.workspaceFolders?.length) return
 				const createRunner = mode === "Enable analysis" && allowAnalysis ? () => {
@@ -176,7 +237,7 @@ export async function activate(context: vscode.ExtensionContext) {
 						abort: () => api.abort(),
 					}
 				} : undefined
-				const launchAgent = mode === "Enable agent" && agentRoot
+				const launchAgent = (mode === "Enable agent" || mode === "Enable trusted agent") && agentRoot
 					? createVscodeExternalAgent(webview.controller, agentRoot, {
 						workspaceMatches: () => {
 							const current = vscode.workspace.workspaceFolders
@@ -192,22 +253,22 @@ export async function activate(context: vscode.ExtensionContext) {
 						},
 						confirm: async (message, detail) =>
 							(await vscode.window.showWarningMessage(message, { modal: true, detail }, "Start task")) === "Start task",
-					})
+					}, mode !== "Enable trusted agent")
 					: undefined
-				if (mode === "Enable agent" && !launchAgent) return
-				const { port, token } = await externalAccess.start(createRunner, launchAgent)
-				if (revision !== externalAccessRevision || !externalAccess.isRunning(token)) return
-				const choice = await vscode.window.showInformationMessage(
-					"Skycode external access enabled on 127.0.0.1:" + port + (launchAgent ? " (locally approved agent)." : createRunner ? " (analysis only)." : " (metadata only)."),
-					"Copy connection details",
-					"Stop",
-				)
-				if (revision !== externalAccessRevision || !externalAccess.isRunning(token)) return
-				if (choice === "Copy connection details") {
-					await vscode.env.clipboard.writeText(JSON.stringify({ url: "http://127.0.0.1:" + port, token }))
-				} else if (choice === "Stop") {
-					stopExternalAccess()
-				}
+				if ((mode === "Enable agent" || mode === "Enable trusted agent") && !launchAgent) return
+				const started = await externalAccess.start(createRunner, launchAgent, mode !== "Enable trusted agent", port)
+				if (revision !== externalAccessRevision || !externalAccess.isRunning(started.token)) return
+				connection = { ...started, mode }
+				updateExternalIcon()
+				void vscode.window.showInformationMessage(
+					"Skycode external access enabled on 127.0.0.1:" + started.port + " (" + mode + ").",
+					"Copy connection details", "Save connection file", "Stop",
+				).then(async (choice) => {
+					if (revision !== externalAccessRevision || !externalAccess.isRunning(started.token)) return
+					if (choice === "Copy connection details") await copyExternalConnection()
+					else if (choice === "Save connection file") await saveExternalConnection()
+					else if (choice === "Stop") stopExternalAccess()
+				})
 			} catch {
 				if (revision === externalAccessRevision) {
 					void vscode.window.showErrorMessage("Skycode: external access could not start.")

@@ -118,4 +118,53 @@ describe("ExternalAgentTasks", () => {
 			assert.equal(tasks.get(job.id)?.status, "cancelled")
 		} finally { release(); tasks.dispose() }
 	})
+
+	it("continues an owned completed session without returning the old receipt", async () => {
+		let nextState: AgentSnapshot = { status: "running" }
+		let continued = 0
+		const tasks = new ExternalAgentTasks(async () => ({
+			sessionId: "owned-session", taskId: "owned-task",
+			snapshot: () => ({ status: "completed", result: "first" }),
+			cancel: async () => {},
+			canContinue: () => true,
+			continue: async () => {
+				continued++
+				return { sessionId: "owned-session", taskId: "owned-task", snapshot: () => nextState, cancel: async () => {} }
+			},
+		}), 1000, 5)
+		try {
+			const first = tasks.submit("first")
+			await until(() => !tasks.busy)
+			assert.equal(tasks.listSessions()[0]?.continuable, true)
+			assert.throws(() => tasks.submit("wrong", "unowned"))
+			const second = tasks.submit("next", "owned-session")
+			await until(() => tasks.get(second.id)?.status === "running")
+			assert.equal(continued, 1)
+			nextState = { status: "completed", result: "second" }
+			await until(() => !tasks.busy)
+			assert.equal(tasks.get(first.id)?.result, "first")
+			assert.equal(tasks.get(second.id)?.result, "second")
+			assert.equal(tasks.get(second.id)?.sessionId, "owned-session")
+			assert.deepEqual(tasks.getEvents(second.id)?.map((event) => event.status), ["awaiting_launch_approval", "running", "completed"])
+		} finally { tasks.dispose() }
+	})
+
+	it("quarantines a failed cancellation without an endless cleanup loop", async () => {
+		let state: AgentSnapshot = { status: "running" }
+		const tasks = new ExternalAgentTasks(async () => ({
+			sessionId: "owned-session", taskId: "owned-task", snapshot: () => state,
+			cancel: async () => { throw new Error("stop failed") },
+		}), 1000, 5, true, 20)
+		try {
+			const job = tasks.submit("test")
+			await until(() => tasks.get(job.id)?.status === "running")
+			tasks.cancel(job.id)
+			await until(() => tasks.get(job.id)?.status === "failed")
+			assert.equal(tasks.busy, true)
+			assert.throws(() => tasks.submit("overlap"))
+			state = { status: "stopped" }
+			assert.equal(tasks.busy, false)
+		} finally { tasks.dispose() }
+	})
+
 })

@@ -75,6 +75,21 @@
 		},
 		"commands": [
 			{
+				"command": "skycode.externalAccess.openSettings",
+				"title": "Skycode: External Access (off)",
+				"icon": "$(debug-disconnect)"
+			},
+			{
+				"command": "skycode.externalAccess.openSettingsOn",
+				"title": "Skycode: External Access (on)",
+				"icon": "$(plug)"
+			},
+			{
+				"command": "skycode.externalAccess.openSettingsBusy",
+				"title": "Skycode: External Access (busy)",
+				"icon": "$(sync)"
+			},
+			{
 				"command": "skycode.externalAccess.start",
 				"title": "Skycode: Start External Access (Experimental)"
 			},
@@ -339,6 +354,21 @@
 		],
 		"menus": {
 			"view/title": [
+				{
+					"command": "skycode.externalAccess.openSettings",
+					"group": "navigation@4",
+					"when": "view == skycode.SidebarProvider && skycode.externalAccess.state != on && skycode.externalAccess.state != busy"
+				},
+				{
+					"command": "skycode.externalAccess.openSettingsOn",
+					"group": "navigation@4",
+					"when": "view == skycode.SidebarProvider && skycode.externalAccess.state == on"
+				},
+				{
+					"command": "skycode.externalAccess.openSettingsBusy",
+					"group": "navigation@4",
+					"when": "view == skycode.SidebarProvider && skycode.externalAccess.state == busy"
+				},
 				{
 					"command": "skycode.plusButtonClicked",
 					"group": "navigation@1",

@@ -228,6 +228,35 @@ export class VscodeWebviewProvider extends WebviewProvider implements vscode.Web
 				}
 				break
 			}
+			case "externalAccessCommand": {
+				const request = message.externalAccessCommand
+				if (!request) break
+				try {
+					switch (request.action) {
+						case "start":
+							await vscode.commands.executeCommand("skycode.externalAccess.start", request.mode, request.port)
+							break
+						case "stop":
+							await vscode.commands.executeCommand("skycode.externalAccess.stop")
+							break
+						case "copy":
+							await vscode.commands.executeCommand("skycode.externalAccess.copy")
+							break
+						case "save":
+							await vscode.commands.executeCommand("skycode.externalAccess.save")
+							break
+						case "status":
+							break
+						default:
+							return
+					}
+					const state = await vscode.commands.executeCommand("skycode.externalAccess.status")
+					await this.webview?.webview.postMessage({ type: "externalAccessState", state })
+				} catch {
+					await this.webview?.webview.postMessage({ type: "externalAccessState", state: { error: true } })
+				}
+				break
+			}
 			case "dismissIndexingPrompt": {
 				await this.controller.context.globalState.update("skycode.indexingPromptDismissed", true)
 				await this.controller.postStateToWebview()

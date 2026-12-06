@@ -1,3 +1,4 @@
+import { useEffect } from "react"
 import AboutView from "./components/about/AboutView"
 import ChatView from "./components/chat/ChatView"
 import McpView from "./components/mcp/configuration/McpConfigurationView"
@@ -15,8 +16,17 @@ const AppContent = () => {
 		showAccount: showAbout,
 		closeMcpView,
 		hideSettings,
+		navigateToSettings,
 		hideAccount: hideAbout,
 	} = useExtensionState()
+
+	useEffect(() => {
+		const onMessage = (event: MessageEvent) => {
+			if (event.data?.type === "externalAccessOpenSettings") navigateToSettings("external-access")
+		}
+		window.addEventListener("message", onMessage)
+		return () => window.removeEventListener("message", onMessage)
+	}, [navigateToSettings])
 
 	if (!didHydrateState) {
 		return null

@@ -174,4 +174,43 @@ describe("ExternalAccessServer", () => {
 			assert.equal(launched, false)
 		} finally { resolveConsent(); server.dispose() }
 	})
+	it("lists only owned sessions, continues by ID and exposes bounded progress events", async function () {
+		this.timeout(5000)
+		const server = new ExternalAccessServer({ workspace: () => [] })
+		const sessionId = "external_00000000-0000-4000-8000-000000000001"
+		let continued = 0
+		try {
+			const { port, token } = await server.start(undefined, async () => ({
+				sessionId, taskId: sessionId,
+				snapshot: () => ({ status: "completed", result: "first" }),
+				cancel: async () => {},
+				canContinue: () => true,
+				continue: async () => {
+					continued++
+					return { sessionId, taskId: sessionId, snapshot: () => ({ status: "completed", result: "second" }), cancel: async () => {} }
+				},
+			}), false)
+			const url = "http://127.0.0.1:" + port
+			const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" }
+			const post = (endpoint: string) => fetch(url + endpoint, { method: "POST", headers, body: '{"prompt":"test"}' })
+			const get = async (endpoint: string) => (await fetch(url + endpoint, { headers })).json()
+			const health = await get("/health")
+			assert.equal(health.agentTrustedSession, true)
+			assert.equal(health.agentRequiresLocalApproval, false)
+			assert.equal((await fetch(url + "/agent/sessions")).status, 401)
+			assert.deepEqual((await get("/agent/sessions")).sessions, [])
+			assert.equal((await post("/agent/sessions/" + sessionId + "/tasks")).status, 409)
+			const first = await (await post("/agent/tasks")).json()
+			await nextTurn()
+			assert.equal((await get("/agent/tasks/" + first.id)).result, "first")
+			assert.equal((await get("/agent/sessions")).sessions[0].sessionId, sessionId)
+			const second = await (await post("/agent/sessions/" + sessionId + "/tasks")).json()
+			await nextTurn()
+			assert.equal(continued, 1)
+			assert.equal((await get("/agent/tasks/" + second.id)).result, "second")
+			assert.equal((await get("/agent/tasks/" + first.id)).result, "first")
+			assert.equal((await get("/agent/tasks/" + second.id + "/events")).events.at(-1).status, "completed")
+		} finally { server.dispose() }
+	})
+
 })

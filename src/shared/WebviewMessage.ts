@@ -6,6 +6,7 @@ export interface WebviewMessage {
 		| "updateIndexingConfig"
 		| "indexingCommand"
 		| "dismissIndexingPrompt"
+		| "externalAccessCommand"
 	grpc_request?: GrpcRequest
 	grpc_request_cancel?: GrpcCancel
 	// Dev tools: execute VS Code command directly
@@ -20,6 +21,7 @@ export interface WebviewMessage {
 	}
 	// Indexing: execute command
 	indexingCommandAction?: "reindex" | "clear" | "pause" | "resume" | "clearEmbeddingCache"
+	externalAccessCommand?: { action: "status" | "start" | "stop" | "copy" | "save"; mode?: "confirm" | "trusted" | "metadata" | "analysis"; port?: number }
 }
 
 export type GrpcRequest = {

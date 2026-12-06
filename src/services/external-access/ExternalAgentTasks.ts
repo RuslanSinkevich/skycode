@@ -8,12 +8,15 @@ export interface AgentSnapshot {
 	result?: string
 	resultTruncated?: boolean
 	error?: string
+	progress?: { kind: string; timestamp: number }
 }
 export interface ExternalAgentHandle {
 	sessionId: string
 	taskId: string
 	snapshot(): AgentSnapshot
 	cancel(): Promise<void>
+	canContinue?(): boolean
+	continue?(prompt: string, signal: AbortSignal): Promise<ExternalAgentHandle | undefined>
 }
 export type ExternalAgentLauncher = (prompt: string, signal: AbortSignal) => Promise<ExternalAgentHandle | undefined>
 export type AgentJobStatus = AgentStatus | "awaiting_launch_approval" | "rejected" | "cancelling" | "cancelled" | "timed_out"
@@ -30,7 +33,16 @@ export interface ExternalAgentJob {
 	error?: string
 }
 
+export interface AgentEvent {
+	sequence: number
+	at: number
+	status: AgentJobStatus
+	awaiting?: string
+	kind?: string
+}
+type SessionReceipt = { handle: ExternalAgentHandle; jobId: string }
 const MAX_HISTORY = 16
+const MAX_EVENTS = 64
 const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000
 const DEFAULT_POLL_MS = 250
 type ActiveJob = {
@@ -43,31 +55,81 @@ type ActiveJob = {
 export class ExternalAgentTasks {
 	private readonly jobs = new Map<string, ExternalAgentJob>()
 	private active?: ActiveJob
+	private quarantine?: ExternalAgentHandle
+	private readonly sessions = new Map<string, SessionReceipt>()
+	private readonly events = new Map<string, AgentEvent[]>()
+	private readonly lastProgress = new Map<string, number>()
 	private closed = false
 
 	constructor(
 		private readonly launch: ExternalAgentLauncher,
 		private readonly timeoutMs = DEFAULT_TIMEOUT_MS,
 		private readonly pollMs = DEFAULT_POLL_MS,
+		private readonly requiresApproval = true,
+		private readonly cleanupTimeoutMs = 5000,
 	) {}
 
 	get busy(): boolean {
-		return this.active !== undefined
+		if (this.active) return true
+		if (this.quarantine) {
+			try {
+				const state = this.quarantine.snapshot().status
+				if (state === "completed" || state === "stopped" || state === "failed") this.quarantine = undefined
+			} catch {
+				// Failed observation is not proof of termination.
+			}
+		}
+		return this.quarantine !== undefined
 	}
 
-	submit(prompt: string): ExternalAgentJob {
-		if (this.closed || this.active) throw new Error("Agent unavailable or busy")
+	listSessions() {
+		return Array.from(this.sessions, ([sessionId, receipt]) => ({
+			sessionId,
+			taskId: receipt.handle.taskId,
+			lastJobId: receipt.jobId,
+			continuable: !this.closed && !this.busy && this.canContinue(receipt.handle),
+		}))
+	}
+
+	private canContinue(handle: ExternalAgentHandle): boolean {
+		try { return !!handle.continue && handle.canContinue?.() === true } catch { return false }
+	}
+
+	getEvents(id: string): AgentEvent[] | undefined {
+		return this.events.get(id)?.map((event) => ({ ...event }))
+	}
+
+	private record(job: ExternalAgentJob, progress?: AgentSnapshot["progress"]): void {
+		const events = this.events.get(job.id)
+		if (!events) return
+		const last = events.at(-1)
+		const fresh = progress && this.lastProgress.get(job.id) !== progress.timestamp
+		if (fresh) this.lastProgress.set(job.id, progress.timestamp)
+		if (last && last.status === job.status && last.awaiting === job.awaiting && !fresh) return
+		events.push({ sequence: (last?.sequence ?? 0) + 1, at: Date.now(), status: job.status,
+			awaiting: job.awaiting, kind: fresh ? progress.kind : undefined })
+		if (events.length > MAX_EVENTS) events.shift()
+	}
+
+	submit(prompt: string, sessionId?: string): ExternalAgentJob {
+		if (this.closed || this.busy) throw new Error("Agent unavailable or busy")
+		const prior = sessionId === undefined ? undefined : this.sessions.get(sessionId)
+		if (sessionId !== undefined && (!prior || !this.canContinue(prior.handle))) throw new Error("Session is not continuable")
 		while (this.jobs.size >= MAX_HISTORY) {
 			const oldest = this.jobs.keys().next()
 			if (oldest.done) break
 			this.jobs.delete(oldest.value)
+			this.events.delete(oldest.value)
+			this.lastProgress.delete(oldest.value)
 		}
-		const job: ExternalAgentJob = { id: randomUUID(), status: "awaiting_launch_approval", createdAt: Date.now() }
+		const job: ExternalAgentJob = { id: randomUUID(), status: this.requiresApproval ? "awaiting_launch_approval" : "queued", createdAt: Date.now() }
 		const active: ActiveJob = { job, controller: new AbortController() }
 		this.jobs.set(job.id, job)
+		this.events.set(job.id, [])
+		this.record(job)
 		this.active = active
 		active.timer = setTimeout(() => this.requestStop(active, "timed_out"), this.timeoutMs)
-		void this.execute(active, prompt)
+		void this.execute(active, prompt, prior?.handle)
 		return { ...job }
 	}
 
@@ -87,16 +149,17 @@ export class ExternalAgentTasks {
 		active.stopReason = reason
 		active.job.status = "cancelling"
 		active.job.awaiting = undefined
+		this.record(active.job)
 		active.controller.abort()
 	}
 
-	private async execute(active: ActiveJob, prompt: string): Promise<void> {
+	private async execute(active: ActiveJob, prompt: string, previous?: ExternalAgentHandle): Promise<void> {
 		const { job, controller } = active
 		const signal = controller.signal
 		let handle: ExternalAgentHandle | undefined
 		let unexpectedFailure = false
 		try {
-			handle = await this.launch(prompt, signal)
+			handle = previous ? await previous.continue!(prompt, signal) : await this.launch(prompt, signal)
 			if (!handle) {
 				if (!signal.aborted) job.status = "rejected"
 				return
@@ -108,7 +171,17 @@ export class ExternalAgentTasks {
 				job.status = snapshot.status
 				job.awaiting = snapshot.awaiting
 				job.error = snapshot.error
+				this.record(job, snapshot.progress)
 				if (snapshot.status === "completed") {
+					if (this.canContinue(handle)) {
+						this.sessions.delete(handle.sessionId)
+						this.sessions.set(handle.sessionId, { handle, jobId: job.id })
+						while (this.sessions.size > MAX_HISTORY) {
+							const oldest = this.sessions.keys().next()
+							if (oldest.done) break
+							this.sessions.delete(oldest.value)
+						}
+					}
 					job.result = snapshot.result
 					job.resultTruncated = snapshot.resultTruncated
 					return
@@ -128,7 +201,13 @@ export class ExternalAgentTasks {
 				let cancelled = true
 				if (handle) {
 					try {
-						await handle.cancel()
+						const cleanup = new AbortController()
+						try {
+							await Promise.race([
+								handle.cancel(),
+								delay(this.cleanupTimeoutMs, undefined, { signal: cleanup.signal }).then(() => { throw new Error("Cancellation deadline") }),
+							])
+						} finally { cleanup.abort() }
 					} catch {
 						cancelled = false
 					}
@@ -137,17 +216,9 @@ export class ExternalAgentTasks {
 					job.status = "failed"
 					job.error = "Agent cancellation failed; stop the owned task in the local Skycode window"
 					job.finishedAt = Date.now()
-					// Do not admit a second externally launched task while the first may still be running.
-					// Hold the slot until the original handle reports a terminal state.
-					while (handle) {
-						try {
-							const state = handle.snapshot().status
-							if (state === "completed" || state === "stopped" || state === "failed") break
-						} catch {
-							// A failed snapshot is not proof that the task stopped.
-						}
-						await delay(1000)
-					}
+					// Fail closed without an infinite polling loop. A later busy check
+					// releases the quarantined handle only after a terminal observation.
+					this.quarantine = handle
 				} else if (signal.aborted) {
 					job.status = active.stopReason ?? "cancelled"
 					job.error = undefined
@@ -155,6 +226,7 @@ export class ExternalAgentTasks {
 			}
 			job.awaiting = undefined
 			job.finishedAt ??= Date.now()
+			this.record(job)
 			if (this.active === active) this.active = undefined
 		}
 	}
@@ -163,5 +235,8 @@ export class ExternalAgentTasks {
 		this.closed = true
 		if (this.active) this.requestStop(this.active, "cancelled")
 		this.jobs.clear()
+		this.sessions.clear()
+		this.events.clear()
+		this.lastProgress.clear()
 	}
 }

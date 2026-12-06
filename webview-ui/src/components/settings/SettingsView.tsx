@@ -11,6 +11,7 @@ import {
 	type LucideIcon,
 	Mic,
 	Pencil,
+	Plug,
 	Puzzle,
 	ShieldCheck,
 	SlidersHorizontal,
@@ -33,6 +34,7 @@ import BrowserSettingsSection from "./sections/BrowserSettingsSection"
 import ContextSection from "./sections/ContextSection"
 import DebugSection from "./sections/DebugSection"
 import EditingSection from "./sections/EditingSection"
+import ExternalAccessSection from "./sections/ExternalAccessSection"
 import GeneralSettingsSection from "./sections/GeneralSettingsSection"
 import IndexingSettingsSection from "./sections/IndexingSettingsSection"
 import McpSection from "./sections/McpSection"
@@ -132,6 +134,13 @@ export const SETTINGS_TABS: SettingsTab[] = [
 		icon: Puzzle,
 	},
 	{
+		id: "external-access",
+		nameKey: "External Access",
+		tooltipKey: "External agent access",
+		headerKey: "External Access",
+		icon: Plug,
+	},
+	{
 		id: "advanced",
 		nameKey: "settings.tabs.advanced.name",
 		tooltipKey: "settings.tabs.advanced.tooltip",
@@ -168,7 +177,8 @@ type SettingsViewProps = {
 }
 
 const SettingsView = ({ onDone, targetSection }: SettingsViewProps) => {
-	const { t } = useI18n()
+	const { t, locale } = useI18n()
+	const externalLabel = locale === "ru" ? "Внешний доступ" : "External Access"
 	// Memoize to avoid recreation
 	const TAB_CONTENT_MAP = useMemo(
 		() => ({
@@ -183,6 +193,7 @@ const SettingsView = ({ onDone, targetSection }: SettingsViewProps) => {
 			voice: VoiceSection,
 			indexing: IndexingSettingsSection,
 			mcp: McpSection,
+			"external-access": ExternalAccessSection,
 			advanced: AdvancedSection,
 			debug: DebugSection,
 		}),
@@ -215,12 +226,12 @@ const SettingsView = ({ onDone, targetSection }: SettingsViewProps) => {
 				<SectionHeader>
 					<div className="flex items-center gap-2">
 						<tab.icon className="w-4" />
-						<div>{t(tab.headerKey)}</div>
+						<div>{tab.id === "external-access" ? externalLabel : t(tab.headerKey)}</div>
 					</div>
 				</SectionHeader>
 			)
 		},
-		[t],
+		[t, externalLabel],
 	)
 
 	const [activeTab, setActiveTab] = useState<string>(() => {
@@ -342,15 +353,15 @@ const SettingsView = ({ onDone, targetSection }: SettingsViewProps) => {
 									},
 								)}>
 								<tab.icon className="w-4 h-4" />
-								{!isCompact && <span className="hidden sm:block">{t(tab.nameKey)}</span>}
+								{!isCompact && <span className="hidden sm:block">{tab.id === "external-access" ? externalLabel : t(tab.nameKey)}</span>}
 							</div>
 						</TooltipTrigger>
-						<TooltipContent side="right">{t(tab.tooltipKey)}</TooltipContent>
+						<TooltipContent side="right">{tab.id === "external-access" ? externalLabel : t(tab.tooltipKey)}</TooltipContent>
 					</Tooltip>
 				</TabTrigger>
 			)
 		},
-		[activeTab, t, isCompact],
+		[activeTab, t, isCompact, externalLabel],
 	)
 
 	// Memoized active content component

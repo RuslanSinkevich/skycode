@@ -72,11 +72,21 @@ export class ExternalAccessServer {
 		return this.server?.listening === true && this.token === token
 	}
 
-	async start(createRunner?: () => ExternalAnalysisRunner, launchAgent?: ExternalAgentLauncher): Promise<{ port: number; token: string }> {
+	status(): { running: boolean; busy: boolean; port?: number } {
+		const address = this.server?.address()
+		return {
+			running: this.server?.listening === true,
+			busy: !!(this.tasks?.busy || this.agentTasks?.busy),
+			port: address && typeof address !== "string" ? address.port : undefined,
+		}
+	}
+
+	async start(createRunner?: () => ExternalAnalysisRunner, launchAgent?: ExternalAgentLauncher, requiresApproval = true, port = 0): Promise<{ port: number; token: string }> {
+		if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid port")
 		if (this.server || this.tasks?.busy || this.agentTasks?.busy) throw new Error("External access already enabled or draining")
 		if (createRunner && launchAgent) throw new Error("Choose one external access mode")
 		const tasks = createRunner ? new ExternalAnalysisTasks(createRunner) : undefined
-		const agentTasks = launchAgent ? new ExternalAgentTasks(launchAgent) : undefined
+		const agentTasks = launchAgent ? new ExternalAgentTasks(launchAgent, undefined, undefined, requiresApproval) : undefined
 		this.tasks = tasks
 		this.agentTasks = agentTasks
 		const token = randomBytes(32).toString("hex")
@@ -86,7 +96,7 @@ export class ExternalAccessServer {
 			res.setHeader("Cache-Control", "no-store")
 			res.setHeader("Connection", "close")
 			res.setHeader("X-Content-Type-Options", "nosniff")
-			void this.handle(server, expected, tasks, agentTasks, req, res).catch((error: unknown) => {
+			void this.handle(server, expected, tasks, agentTasks, requiresApproval, req, res).catch((error: unknown) => {
 				req.resume()
 				if (error instanceof RequestError) reply(res, error.status, { error: error.message })
 				else reply(res, 500, { error: "Request failed" })
@@ -116,7 +126,7 @@ export class ExternalAccessServer {
 				server.once("close", stopped)
 				server.once("listening", ready)
 				try {
-					server.listen(0, "127.0.0.1")
+					server.listen(port, "127.0.0.1")
 				} catch (error) {
 					fail(error)
 				}
@@ -132,7 +142,7 @@ export class ExternalAccessServer {
 	}
 
 	private async handle(
-		server: Server, expected: Buffer, tasks: ExternalAnalysisTasks | undefined, agentTasks: ExternalAgentTasks | undefined, req: IncomingMessage, res: ServerResponse,
+		server: Server, expected: Buffer, tasks: ExternalAnalysisTasks | undefined, agentTasks: ExternalAgentTasks | undefined, requiresApproval: boolean, req: IncomingMessage, res: ServerResponse,
 	): Promise<void> {
 		const address = server.address()
 		if (this.server !== server || !address || typeof address === "string" ||
@@ -145,15 +155,21 @@ export class ExternalAccessServer {
 		}
 		if (req.method === "GET" && req.url === "/health") {
 			reply(res, 200, { protocol: 1, instanceId: this.instanceId,
-				capabilities: agentTasks ? ["health", "workspace", "agentTasks"] : tasks ? ["health", "workspace", "analysisTasks"] : ["health", "workspace"],
-				agentExecution: !!agentTasks, analysisOnly: !!tasks, agentRequiresLocalApproval: !!agentTasks, agentSandbox: false })
+				capabilities: agentTasks ? ["health", "workspace", "agentTasks", "agentSessions", "agentEvents"] : tasks ? ["health", "workspace", "analysisTasks"] : ["health", "workspace"],
+				agentExecution: !!agentTasks, analysisOnly: !!tasks, agentRequiresLocalApproval: !!agentTasks && requiresApproval, agentTrustedSession: !!agentTasks && !requiresApproval, agentSandbox: false })
 			return
 		}
 		if (req.method === "GET" && req.url === "/workspace") {
 			reply(res, 200, { instanceId: this.instanceId, folders: this.options.workspace() })
 			return
 		}
-		if (req.url === "/agent/tasks" && req.method === "POST") {
+		if (req.url === "/agent/sessions" && req.method === "GET") {
+			if (!agentTasks) throw new RequestError(403, "Agent disabled")
+			reply(res, 200, { sessions: agentTasks.listSessions() })
+			return
+		}
+		const continuation = /^\/agent\/sessions\/(external_[0-9a-f-]{36})\/tasks$/.exec(req.url ?? "")
+		if ((req.url === "/agent/tasks" || continuation) && req.method === "POST") {
 			if (!agentTasks) throw new RequestError(403, "Agent disabled")
 			if (agentTasks.busy) throw new RequestError(409, "Agent busy")
 			const prompt = await readPrompt(req)
@@ -166,7 +182,18 @@ export class ExternalAccessServer {
 				return (code < 32 && code !== 9 && code !== 10 && code !== 13) || (code >= 127 && code <= 159) ||
 					/\p{Cf}/u.test(char)
 			})) throw new RequestError(400, "Agent prompt contains hidden control characters")
-			reply(res, 202, agentTasks.submit(prompt))
+			if (continuation && !agentTasks.listSessions().some((session) => session.sessionId === continuation[1] && session.continuable)) {
+				throw new RequestError(409, "Session is not continuable")
+			}
+			reply(res, 202, agentTasks.submit(prompt, continuation?.[1]))
+			return
+		}
+		const eventMatch = /^\/agent\/tasks\/([0-9a-f-]{36})\/events$/.exec(req.url ?? "")
+		if (eventMatch && req.method === "GET") {
+			if (!agentTasks) throw new RequestError(403, "Agent disabled")
+			const events = agentTasks.getEvents(eventMatch[1])
+			if (!events) throw new RequestError(404, "Task not found")
+			reply(res, 200, { events })
 			return
 		}
 		const agentMatch = /^\/agent\/tasks\/([0-9a-f-]{36})(\/cancel)?$/.exec(req.url ?? "")

@@ -16,6 +16,7 @@ describe("SETTINGS_TABS", () => {
 			"voice",
 			"indexing",
 			"mcp",
+			"external-access",
 			"advanced",
 			"debug",
 		])
