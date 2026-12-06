@@ -202,8 +202,38 @@ export class Controller {
 		images?: string[],
 		files?: string[],
 		historyItem?: HistoryItem,
-		options?: { inNewSession?: boolean; sessionId?: string },
+		options?: {
+			inNewSession?: boolean
+			sessionId?: string
+			externalLaunch?: {
+				signal: AbortSignal
+				workspacePath: string
+				validateWorkspace: () => boolean
+				expectedMode: Mode
+				onStarted: (task: Task, completion: Promise<void>) => void
+			}
+		},
 	) {
+		const externalLaunch = options?.externalLaunch
+		const validateExternalLaunch = () => {
+			if (!externalLaunch) return
+			if (
+				this._disposed ||
+				externalLaunch.signal.aborted ||
+				!externalLaunch.validateWorkspace() ||
+				this.stateManager.getGlobalSettingsKey("mode") !== externalLaunch.expectedMode ||
+				!options?.sessionId ||
+				this.sessionManager.get(options.sessionId) ||
+				!task?.trim() ||
+				images?.length ||
+				files?.length ||
+				historyItem ||
+				options.inNewSession
+			) {
+				throw new Error("External task launch is no longer authorized")
+			}
+		}
+		validateExternalLaunch()
 		// [SKYCODE] Активная сессия без задачи (создана через newTab) занимается новой задачей, другие вкладки не трогаем
 		if (!options?.inNewSession && !options?.sessionId) {
 			const active = this.sessionManager.currentSession
@@ -251,7 +281,12 @@ export class Controller {
 		const cwd = historyItem?.cwdOnTaskInitialization || historyItem?.shadowGitConfigWorkTree || windowCwd
 		const workspaceManager = cwd === windowCwd ? windowRoots : await WorkspaceRootManager.fromLegacyCwd(cwd)
 
-		const taskId = historyItem?.id || Date.now().toString()
+		validateExternalLaunch()
+		if (externalLaunch && path.resolve(cwd) !== path.resolve(externalLaunch.workspacePath)) {
+			throw new Error("External task workspace does not match the approved folder")
+		}
+		// External task IDs are unique opaque IDs; never reuse a local task's timestamp or history.
+		const taskId = externalLaunch ? requestedSessionId! : historyItem?.id || Date.now().toString()
 		const taskSessionId = targetSession?.id ?? requestedSessionId ?? taskId
 
 		// [SKYCODE] Эта задача из истории уже открыта в другой вкладке — закрываем ту, чтобы не было двух копий
@@ -265,6 +300,7 @@ export class Controller {
 			await this.closeSession(taskSessionId)
 		}
 
+		validateExternalLaunch()
 		const newTask = new Task({
 			controller: this,
 			mcpHub: this.mcpHub,
@@ -313,7 +349,11 @@ export class Controller {
 		if (historyItem) {
 			newTask.resumeTaskFromHistory()
 		} else if (task || images || files) {
-			newTask.startTask(task, images, files)
+			const completion = newTask.startTask(task, images, files)
+			if (externalLaunch) {
+				// Capture the exact Task instance and lifecycle before yielding to the caller.
+				externalLaunch.onStarted(newTask, completion)
+			}
 		}
 
 		return newTask.taskId
@@ -486,6 +526,27 @@ export class Controller {
 		} finally {
 			// Always clear the flag, even if cancellation fails
 			this.cancelInProgress.delete(cancelledTaskId)
+		}
+	}
+
+	/** Cancel only the exact externally owned Task. Never reinitialize it from history. */
+	async stopExternalTask(sessionId: string, expectedTask: Task): Promise<void> {
+		if (this.sessionManager.get(sessionId)?.task !== expectedTask) return
+		const taskId = expectedTask.taskId
+		if (this.cancelInProgress.has(taskId)) {
+			await pWaitFor(() => !this.cancelInProgress.has(taskId), { timeout: 10_000 })
+			return
+		}
+		this.cancelInProgress.add(taskId)
+		try {
+			if (this.backgroundCommandTaskId === taskId) this.updateBackgroundCommandState(false)
+			await expectedTask.abortTask()
+			if (this.sessionManager.get(sessionId)?.task === expectedTask) {
+				await this.finishDiffCheckpoint(undefined, taskId)
+				await this.postStateToWebview()
+			}
+		} finally {
+			this.cancelInProgress.delete(taskId)
 		}
 	}
 

@@ -75,6 +75,14 @@
 		},
 		"commands": [
 			{
+				"command": "skycode.externalAccess.start",
+				"title": "Skycode: Start External Access (Experimental)"
+			},
+			{
+				"command": "skycode.externalAccess.stop",
+				"title": "Skycode: Stop External Access"
+			},
+			{
 				"command": "skycode.plusButtonClicked",
 				"title": "Новая задача",
 				"icon": "$(add)"

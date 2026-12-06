@@ -1,0 +1,121 @@
+import assert from "node:assert/strict"
+import { setTimeout as delay } from "node:timers/promises"
+import { describe, it } from "mocha"
+import { type AgentSnapshot, ExternalAgentTasks } from "./ExternalAgentTasks"
+
+async function until(predicate: () => boolean): Promise<void> {
+	for (let i = 0; i < 200; i++) {
+		if (predicate()) return
+		await delay(5)
+	}
+	throw new Error("Expected task state was not reached")
+}
+
+describe("ExternalAgentTasks", () => {
+	it("waits for local approval and returns only the first terminal result", async () => {
+		let approve = () => {}
+		const consent = new Promise<void>((resolve) => { approve = resolve })
+		let state: AgentSnapshot = { status: "awaiting_user", awaiting: "tool" }
+		const tasks = new ExternalAgentTasks(async () => {
+			await consent
+			return { sessionId: "owned-session", taskId: "owned-task", snapshot: () => state, cancel: async () => {} }
+		}, 1000, 5)
+		try {
+			const job = tasks.submit("test")
+			assert.equal(job.status, "awaiting_launch_approval")
+			assert.throws(() => tasks.submit("second"))
+			approve()
+			await until(() => tasks.get(job.id)?.status === "awaiting_user")
+			assert.equal(tasks.get(job.id)?.awaiting, "tool")
+			state = { status: "completed", result: "answer" }
+			await until(() => !tasks.busy)
+			state = { status: "completed", result: "later local conversation" }
+			assert.equal(tasks.get(job.id)?.result, "answer")
+			assert.equal(tasks.get(job.id)?.sessionId, "owned-session")
+			assert.equal("prompt" in (tasks.get(job.id) ?? {}), false)
+		} finally { approve(); tasks.dispose() }
+	})
+
+	it("rejects a locally declined request without launching", async () => {
+		const tasks = new ExternalAgentTasks(async () => undefined, 1000, 5)
+		try {
+			const job = tasks.submit("test")
+			await until(() => !tasks.busy)
+			assert.equal(tasks.get(job.id)?.status, "rejected")
+		} finally { tasks.dispose() }
+	})
+
+	it("cancels pending approval and ignores late consent", async () => {
+		let resolveConsent = () => {}
+		const consent = new Promise<void>((resolve) => { resolveConsent = resolve })
+		let launched = false
+		const tasks = new ExternalAgentTasks(async (_prompt, signal) => {
+			await consent
+			if (signal.aborted) return undefined
+			launched = true
+			return undefined
+		}, 1000, 5)
+		try {
+			const job = tasks.submit("test")
+			assert.equal(tasks.cancel(job.id)?.status, "cancelling")
+			assert.equal(tasks.busy, true)
+			resolveConsent()
+			await until(() => !tasks.busy)
+			assert.equal(tasks.get(job.id)?.status, "cancelled")
+			assert.equal(launched, false)
+		} finally { resolveConsent(); tasks.dispose() }
+	})
+
+	it("cancels the owned handle and waits for cleanup before releasing the slot", async () => {
+		let release = () => {}
+		const cleanup = new Promise<void>((resolve) => { release = resolve })
+		let aborts = 0
+		const tasks = new ExternalAgentTasks(async () => ({
+			sessionId: "owned-session", taskId: "owned-task", snapshot: () => ({ status: "running" }),
+			cancel: async () => { aborts++; await cleanup },
+		}), 1000, 5)
+		try {
+			const job = tasks.submit("test")
+			await until(() => tasks.get(job.id)?.status === "running")
+			assert.equal(tasks.cancel(job.id)?.status, "cancelling")
+			await until(() => aborts === 1)
+			assert.equal(tasks.busy, true)
+			tasks.cancel(job.id)
+			assert.equal(aborts, 1)
+			release()
+			await until(() => !tasks.busy)
+			assert.equal(tasks.get(job.id)?.status, "cancelled")
+		} finally { release(); tasks.dispose() }
+	})
+
+	it("times out an active task and invokes cancellation", async () => {
+		let aborts = 0
+		const tasks = new ExternalAgentTasks(async () => ({
+			sessionId: "owned-session", taskId: "owned-task", snapshot: () => ({ status: "running" }),
+			cancel: async () => { aborts++ },
+		}), 20, 5)
+		try {
+			const job = tasks.submit("test")
+			await until(() => !tasks.busy)
+			assert.equal(tasks.get(job.id)?.status, "timed_out")
+			assert.equal(aborts, 1)
+		} finally { tasks.dispose() }
+	})
+	it("cancels a handle that arrives after the cancellation request", async () => {
+		let release = () => {}
+		const launch = new Promise<void>((resolve) => { release = resolve })
+		let stopped = 0
+		const tasks = new ExternalAgentTasks(async () => {
+			await launch
+			return { sessionId: "owned-session", taskId: "owned-task", snapshot: () => ({ status: "running" }), cancel: async () => { stopped++ } }
+		}, 1000, 5)
+		try {
+			const job = tasks.submit("test")
+			tasks.cancel(job.id)
+			release()
+			await until(() => !tasks.busy)
+			assert.equal(stopped, 1)
+			assert.equal(tasks.get(job.id)?.status, "cancelled")
+		} finally { release(); tasks.dispose() }
+	})
+})

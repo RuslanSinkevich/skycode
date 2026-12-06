@@ -2,6 +2,9 @@
 // Import the module and reference it with the alias vscode in your code below
 
 import assert from "node:assert"
+import { ExternalAccessServer } from "./services/external-access/ExternalAccessServer"
+import { createVscodeExternalAgent } from "./services/external-access/VscodeExternalAgent"
+import { buildApiHandler } from "./core/api"
 // Legacy: import { NativeDiffManager } from "./core/diff/NativeDiffManager"
 import { initDiffSystem } from "./core/diff-v2"
 import { getPendingChangesStorage } from "./core/diff-v2/storage/PendingChangesStorage"
@@ -114,6 +117,110 @@ export async function activate(context: vscode.ExtensionContext) {
 	// Используем только DiffSystem V2 (стандартные декорации + окно сравнения, без proposed API)
 
 	const webview = (await initialize(context)) as VscodeWebviewProvider
+
+	const externalAccess = new ExternalAccessServer({
+		workspace: () => (vscode.workspace.workspaceFolders ?? []).map((folder) => ({
+			name: folder.name,
+			path: folder.uri.fsPath,
+		})),
+	})
+	let externalAccessRevision = 0
+	const stopExternalAccess = () => {
+		externalAccessRevision++
+		externalAccess.dispose()
+	}
+	context.subscriptions.push(
+		{ dispose: stopExternalAccess },
+		vscode.commands.registerCommand("skycode.externalAccess.start", async () => {
+			if (!vscode.workspace.isTrusted || !vscode.workspace.workspaceFolders?.length) {
+				void vscode.window.showWarningMessage("Skycode: external access requires a trusted workspace.")
+				return
+			}
+			const revision = externalAccessRevision
+			try {
+				const config = StateManager.get().getApiConfiguration()
+				const provider = config.planModeApiProvider
+				const supported = new Set(["openai", "openai-native", "ollama", "lmstudio", "litellm", "gigachat", "yandexgpt", "anthropic", "openrouter", "gemini", "deepseek", "qwen"])
+				const allowAnalysis = !!provider && supported.has(provider)
+				const folders = vscode.workspace.workspaceFolders
+				const agentRoot = folders?.length === 1 ? folders[0].uri.fsPath : undefined
+				const mode = await vscode.window.showWarningMessage(
+					"Choose Skycode external access permissions.",
+					{
+						modal: true,
+						detail: "Analysis sends only caller text to the configured Plan provider. Agent mode opens a real Skycode task after local approval of each prompt; it uses the normal model, tools, hooks and auto-approval settings. Agent mode is not a sandbox and requires exactly one trusted workspace folder and local Act or Debug mode.",
+					},
+					"Metadata only",
+					...(allowAnalysis ? ["Enable analysis"] : []),
+					...(agentRoot ? ["Enable agent"] : []),
+				)
+				if (!mode || revision !== externalAccessRevision) return
+				if (!vscode.workspace.isTrusted || !vscode.workspace.workspaceFolders?.length) return
+				const createRunner = mode === "Enable analysis" && allowAnalysis ? () => {
+					const api = buildApiHandler(config, "plan")
+					return {
+						model: api.getModel().id,
+						async *stream(prompt: string) {
+							for await (const chunk of api.createMessage(
+								"You are a read-only analysis assistant. Answer using only the text supplied by the caller. You have no tools.",
+								[{ role: "user", content: prompt }],
+								[],
+							)) {
+								if (chunk.type === "tool_calls") {
+									api.abort()
+									throw new Error("Unexpected tool call")
+								}
+								if (chunk.type === "text") yield chunk.text
+							}
+						},
+						abort: () => api.abort(),
+					}
+				} : undefined
+				const launchAgent = mode === "Enable agent" && agentRoot
+					? createVscodeExternalAgent(webview.controller, agentRoot, {
+						workspaceMatches: () => {
+							const current = vscode.workspace.workspaceFolders
+							return (
+								revision === externalAccessRevision &&
+								vscode.workspace.isTrusted &&
+								current?.length === 1 &&
+								path.resolve(current[0].uri.fsPath) === path.resolve(agentRoot)
+							)
+						},
+						warn: (message) => {
+							void vscode.window.showWarningMessage(message)
+						},
+						confirm: async (message, detail) =>
+							(await vscode.window.showWarningMessage(message, { modal: true, detail }, "Start task")) === "Start task",
+					})
+					: undefined
+				if (mode === "Enable agent" && !launchAgent) return
+				const { port, token } = await externalAccess.start(createRunner, launchAgent)
+				if (revision !== externalAccessRevision || !externalAccess.isRunning(token)) return
+				const choice = await vscode.window.showInformationMessage(
+					"Skycode external access enabled on 127.0.0.1:" + port + (launchAgent ? " (locally approved agent)." : createRunner ? " (analysis only)." : " (metadata only)."),
+					"Copy connection details",
+					"Stop",
+				)
+				if (revision !== externalAccessRevision || !externalAccess.isRunning(token)) return
+				if (choice === "Copy connection details") {
+					await vscode.env.clipboard.writeText(JSON.stringify({ url: "http://127.0.0.1:" + port, token }))
+				} else if (choice === "Stop") {
+					stopExternalAccess()
+				}
+			} catch {
+				if (revision === externalAccessRevision) {
+					void vscode.window.showErrorMessage("Skycode: external access could not start.")
+				}
+			}
+		}),
+		vscode.commands.registerCommand("skycode.externalAccess.stop", () => {
+			stopExternalAccess()
+			void vscode.window.showInformationMessage("Skycode external access stopped.")
+		}),
+		vscode.workspace.onDidChangeWorkspaceFolders(stopExternalAccess),
+	)
+
 
 	// [SKYCODE] Прогрев карты репозитория (tree-sitter, без эмбеддингов) в фоне: к первой
 	// задаче обзор проекта уже готов, а повторные запуски берут его из кэша за секунды.
