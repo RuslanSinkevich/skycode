@@ -94,7 +94,7 @@ async function listSourceFiles(cwd: string): Promise<string[]> {
 	const rg = await getBinaryLocation("rg")
 	const args = ["--files", ...sourceGlobArgs()]
 	return new Promise((resolve, reject) => {
-		const proc = childProcess.spawn(rg, args, { cwd })
+		const proc = childProcess.spawn(rg, args, { cwd, windowsHide: true })
 		const files: string[] = []
 		const rl = readline.createInterface({ input: proc.stdout, crlfDelay: Infinity })
 		rl.on("line", (line) => {

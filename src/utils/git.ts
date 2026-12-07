@@ -2,7 +2,8 @@ import { exec } from "child_process"
 import { promisify } from "util"
 import { Logger } from "@/shared/services/Logger"
 
-const execAsync = promisify(exec)
+const execHidden = promisify(exec)
+const execAsync = (command: string, options: { cwd?: string } = {}) => execHidden(command, { ...options, windowsHide: true })
 const GIT_OUTPUT_LINE_LIMIT = 500
 
 export interface GitCommit {

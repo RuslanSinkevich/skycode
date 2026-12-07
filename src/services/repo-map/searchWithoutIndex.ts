@@ -120,7 +120,7 @@ async function ripgrepMatches(cwd: string, pattern: string, encoding?: string): 
 	}
 	args.push("-e", pattern, ".")
 	return new Promise((resolve) => {
-		const proc = childProcess.spawn(rg, args, { cwd })
+		const proc = childProcess.spawn(rg, args, { cwd, windowsHide: true })
 		const matches: TextMatch[] = []
 		const rl = readline.createInterface({ input: proc.stdout, crlfDelay: Infinity })
 		const timer = setTimeout(() => proc.kill(), RG_TIMEOUT_MS)

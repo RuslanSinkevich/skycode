@@ -118,6 +118,7 @@ export async function detectAvailableCliTools(): Promise<string[]> {
 		try {
 			// Use execSync to check if the command exists
 			execSync(`${checkCommand} ${command}`, {
+				windowsHide: true,
 				stdio: "ignore", // Don't output to console
 				timeout: 1000, // 1 second timeout to avoid hanging
 			})

@@ -109,8 +109,10 @@ export class StandaloneTerminalProcess extends EventEmitter<TerminalProcessEvent
 				stdio: ["ignore", "pipe", "pipe"]
 				env: NodeJS.ProcessEnv
 				shell?: boolean
+				windowsHide: boolean
 			} = {
 				cwd: cwd,
+				windowsHide: true,
 				stdio: ["ignore", "pipe", "pipe"], // Disable STDIN to prevent interactivity
 				env: {
 					...process.env,

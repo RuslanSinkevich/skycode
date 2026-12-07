@@ -32,7 +32,7 @@ export async function executeRipgrepForFiles(
 		]
 
 		// Spawn the ripgrep process with the specified arguments
-		const rgProcess = getSpawnFunction()(rgPath, args)
+		const rgProcess = getSpawnFunction()(rgPath, args, { windowsHide: true })
 		const rl = readline.createInterface({ input: rgProcess.stdout })
 
 		// Array to store file results and Set to track unique directories

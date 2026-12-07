@@ -72,7 +72,7 @@ async function execRipgrep(args: string[]): Promise<RipgrepRun> {
 	const binPath: string = await getBinaryLocation("rg")
 
 	return new Promise((resolve, reject) => {
-		const rgProcess = childProcess.spawn(binPath, args)
+		const rgProcess = childProcess.spawn(binPath, args, { windowsHide: true })
 		let settled = false
 		// cross-platform alternative to head, which is ripgrep author's recommendation for limiting output.
 		const rl = readline.createInterface({
