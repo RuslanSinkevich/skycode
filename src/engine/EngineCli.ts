@@ -5,6 +5,7 @@ import { createVscodeExternalAgent } from "@/services/external-access/VscodeExte
 import { startStandaloneEngine } from "./StandaloneEngine"
 import { workspaceIdentity } from "./EnginePairing"
 import { authorizeManagedWorkspace, isManagedWorkspace, revokeManagedWorkspace, startManagedEngine, stopManagedEngine, managedEngineStatus, localUiUrl, recordManagedLaunchFailure, managedEngineDiagnostics } from "./EngineManager"
+import { startManagerUi } from "./EngineManagerUi"
 import { startEngineServer } from "./EngineWebSocketServer"
 
 async function main() {
@@ -26,16 +27,17 @@ async function main() {
 			"manager-stop": { type: "boolean" },
 			"manager-status": { type: "boolean" },
 			"manager-diagnostics": { type: "boolean" },
+			"manager-ui": { type: "boolean" },
 			"show-ui": { type: "boolean" },
 		},
 	})
 	if (args.values.help || args.positionals.length !== 1) {
-		process.stderr.write("Usage: node dist/engine.js <workspace> [--port 0] [--data-dir PATH] [--extension-dir PATH] [--ripgrep PATH] [--external-agent] [--trusted-session] [--memory-only]\nManagement: node dist/engine.js <workspace> [--authorize-managed | --revoke-managed | --manager-start | --manager-stop | --manager-status | --manager-diagnostics | --show-ui]\n")
+		process.stderr.write("Usage: node dist/engine.js <workspace> [--port 0] [--data-dir PATH] [--extension-dir PATH] [--ripgrep PATH] [--external-agent] [--trusted-session] [--memory-only]\nManagement: node dist/engine.js <workspace> [--authorize-managed | --revoke-managed | --manager-start | --manager-stop | --manager-status | --manager-diagnostics | --manager-ui | --show-ui]\n")
 		if (!args.values.help) process.exitCode = 1
 		return
 	}
 	const workspace = args.positionals[0]
-	const actions = ["authorize-managed", "revoke-managed", "manager-start", "manager-stop", "manager-status", "manager-diagnostics", "show-ui"] as const
+	const actions = ["authorize-managed", "revoke-managed", "manager-start", "manager-stop", "manager-status", "manager-diagnostics", "manager-ui", "show-ui"] as const
 	const selected = actions.filter(action => args.values[action])
 	if (selected.length > 1 || (selected.length && args.values.managed)) throw new Error("Select one Engine management action")
 	if (selected.length) {
@@ -61,6 +63,20 @@ async function main() {
 			case "manager-stop": process.stdout.write(JSON.stringify(await stopManagedEngine(workspace)) + "\n"); return
 			case "manager-status": process.stdout.write(JSON.stringify(await managedEngineStatus(workspace)) + "\n"); return
 			case "manager-diagnostics": process.stdout.write(JSON.stringify(await managedEngineDiagnostics(workspace)) + "\n"); return
+			case "manager-ui": {
+				if (!process.stdin.isTTY) throw new Error("Manager UI requires an interactive local terminal")
+				const { workspace: canonicalWorkspace } = await workspaceIdentity(workspace)
+				const panel = await startManagerUi(canonicalWorkspace)
+				// The fragment is a local credential; print it only to this terminal, never to MCP.
+				process.stdout.write("Skycode Manager (local only): " + panel.url + "\n")
+				process.stdout.write("Press Ctrl+C to close this panel. The Engine keeps running.\n")
+				await new Promise<void>(resolve => {
+					process.once("SIGINT", () => resolve())
+					process.once("SIGTERM", () => resolve())
+				})
+				await panel.close()
+				return
+			}
 			case "show-ui":
 				if (!process.stdin.isTTY) throw new Error("Browser URL is only available in a local interactive terminal")
 				process.stdout.write(await localUiUrl(workspace) + "\n")
