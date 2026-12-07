@@ -1364,14 +1364,37 @@ export class Controller {
 		}
 	}
 
+	/**
+	 * [SKYCODE] Причины занятости фиксированными кодами: без ID, текста, путей и raw logs.
+	 * Коды уникальны; getTabs([]) считается один раз.
+	 */
+	getBusyReasons(): string[] {
+		const reasons = new Set<string>()
+		if (this.backgroundCommandRunning) {
+			reasons.add("background-command")
+		}
+		if (this.cancelInProgress.size > 0) {
+			reasons.add("cancelling")
+		}
+		if (this.materializing.size > 0) {
+			reasons.add("materializing")
+		}
+		const tabs = this.getTabs([])
+		if (tabs.some((tab) => tab.status === "running")) {
+			reasons.add("tab-running")
+		}
+		if (tabs.some((tab) => tab.status === "queued")) {
+			reasons.add("tab-queued")
+		}
+		if (tabs.some((tab) => tab.status === "awaiting")) {
+			reasons.add("tab-awaiting")
+		}
+		return [...reasons]
+	}
+
 	/** Conservative guard for locally managed standalone shutdown. */
 	hasActiveWork(): boolean {
-		return (
-			this.backgroundCommandRunning ||
-			this.cancelInProgress.size > 0 ||
-			this.materializing.size > 0 ||
-			this.getTabs([]).some((tab) => tab.status === "running" || tab.status === "queued" || tab.status === "awaiting")
-		)
+		return this.getBusyReasons().length > 0
 	}
 
 	/** [SKYCODE] Список вкладок для вебвью: статус выводится из задачи (см. session/tabs.ts). */

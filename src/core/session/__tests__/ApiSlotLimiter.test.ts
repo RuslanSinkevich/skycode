@@ -1,12 +1,56 @@
 import { describe, it } from "mocha"
 import "should"
-import { ApiSlotLimiter, MAX_CONCURRENT_API_REQUESTS } from "../ApiSlotLimiter"
+import { ApiSlotLimiter, MAX_CONCURRENT_API_REQUESTS, resolveApiSlotLimit } from "../ApiSlotLimiter"
 
 const tick = () => new Promise<void>((r) => setImmediate(r))
 
 describe("ApiSlotLimiter", () => {
-	it("has a default limit of 3", () => {
-		MAX_CONCURRENT_API_REQUESTS.should.equal(3)
+	it("has a default limit of 1 (corporate server)", () => {
+		MAX_CONCURRENT_API_REQUESTS.should.equal(1)
+	})
+
+	describe("resolveApiSlotLimit", () => {
+		it("accepts only '1', '2', '3'", () => {
+			resolveApiSlotLimit("1").should.equal(1)
+			resolveApiSlotLimit("2").should.equal(2)
+			resolveApiSlotLimit("3").should.equal(3)
+		})
+
+		it("falls back to 1 for anything else", () => {
+			for (const bad of [
+				undefined,
+				"",
+				"0",
+				"-1",
+				"4",
+				"10",
+				"2.5",
+				"abc",
+				"NaN",
+				"  ",
+				"1e1",
+				" 3 ",
+				"03",
+				"0x3",
+				"3e0",
+			]) {
+				resolveApiSlotLimit(bad).should.equal(1)
+			}
+		})
+	})
+
+	describe("constructor limit validation", () => {
+		it("accepts integers 1..3", () => {
+			for (const ok of [1, 2, 3]) {
+				;(() => new ApiSlotLimiter(ok)).should.not.throw()
+			}
+		})
+
+		it("throws RangeError on invalid explicit limit", () => {
+			for (const bad of [0, -1, 4, 10, 1.5, Number.NaN]) {
+				;(() => new ApiSlotLimiter(bad)).should.throw(RangeError)
+			}
+		})
 	})
 
 	it("grants up to the limit immediately and queues the rest", async () => {

@@ -66,7 +66,13 @@ export async function startEngineServer(options: EngineServerOptions) {
 	let diagnostics: ReturnType<typeof captureEngineDiagnostics> | undefined
 	const clients = new Map<Socket, { close(): void }>()
 	const ownerClients = new Set<Socket>()
-	const busy = () => !!agents?.busy || ownerClients.size > 0 || options.controller.hasActiveWork()
+	// [SKYCODE] Фиксированные коды занятости: без ID, текста, путей и raw logs.
+	const busyReasons = (): string[] => [
+		...(agents?.busy ? ["external-agent"] : []),
+		...(ownerClients.size > 0 ? ["owner-client"] : []),
+		...options.controller.getBusyReasons(),
+	]
+	const busy = () => busyReasons().length > 0
 	const wss = new WebSocketServer({
 		noServer: true, maxPayload: MAX_PAYLOAD, perMessageDeflate: false,
 		handleProtocols: (protocols) => protocols.has(PROTOCOL) ? PROTOCOL : false,
@@ -93,9 +99,13 @@ export async function startEngineServer(options: EngineServerOptions) {
 		if (request.url === "/control/status" || request.url === "/control/stop") {
 			const bearer = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : undefined
 			if (request.headers.origin || !agentToken || !authorized(bearer, agentToken) || !options.agentDiscovery || !agents) return respond(response, 403, "Forbidden")
-			if (request.url === "/control/status" && request.method === "GET") return respond(response, 200, JSON.stringify({
-				...options.agentDiscovery, instanceId, managed: !!options.managedShutdown, busy: busy(),
-			}), "application/json")
+			if (request.url === "/control/status" && request.method === "GET") {
+				// busy и busyReasons — из одного snapshot, чтобы они не разъезжались.
+				const reasons = busyReasons()
+				return respond(response, 200, JSON.stringify({
+					...options.agentDiscovery, instanceId, managed: !!options.managedShutdown, busy: reasons.length > 0, busyReasons: reasons,
+				}), "application/json")
+			}
 			if (request.url !== "/control/stop" || request.method !== "POST") return respond(response, 405, "Method not allowed")
 			if (!options.managedShutdown || busy() || shutdownRequested) return respond(response, 409, "Engine is busy or not managed")
 			shutdownRequested = true

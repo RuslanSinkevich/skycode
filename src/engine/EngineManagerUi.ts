@@ -48,6 +48,7 @@ const KNOWN_MANAGER_MESSAGES = new Set<string>([
 	"Local browser receipt unavailable",
 	"Engine control endpoint unavailable",
 	"Engine control identity mismatch",
+	"Invalid Engine busy status",
 	"Local owner must authorize this workspace before managed launch",
 	"Local owner must authorize this workspace before managed diagnostics",
 	"A manually launched Engine is already running; stop it locally first",
@@ -84,7 +85,7 @@ function safeMessage(error: unknown, fallback: string): string {
 
 function statusPayload(workspace: string, status: ManagedStatus) {
 	return status.running
-		? { running: true, granted: status.granted, managed: status.managed, busy: status.busy, host: status.host, instanceId: status.instanceId, workspace }
+		? { running: true, granted: status.granted, managed: status.managed, busy: status.busy, busyReasons: status.busyReasons ?? null, host: status.host, instanceId: status.instanceId, workspace }
 		: { running: false, granted: status.granted, managed: false, busy: false, host: null, instanceId: null, workspace }
 }
 
@@ -153,9 +154,15 @@ function call(path, method) {
 		})
 	})
 }
+// Коды занятости — из фиксированного allowlist; выводим через textContent, не HTML.
+function statusLabel(status) {
+	if (!status.busy) return "запущен"
+	var codes = Array.isArray(status.busyReasons) ? status.busyReasons.filter(function (code) { return typeof code === "string" && code !== "" }) : []
+	return codes.length ? "запущен (занят: " + codes.join(", ") + ")" : "запущен (занят)"
+}
 function render() {
 	var status = lastStatus || {}
-	el("status").textContent = status.running ? (status.busy ? "запущен (занят)" : "запущен") : "остановлен"
+	el("status").textContent = status.running ? statusLabel(status) : "остановлен"
 	el("workspace").textContent = status.workspace || "—"
 	el("host").textContent = status.host || "—"
 	el("instance").textContent = status.instanceId || "—"

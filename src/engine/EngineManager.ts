@@ -84,7 +84,27 @@ async function control(pairing: EnginePairing, method: "GET" | "POST") {
 }
 
 export type ManagedStatus = { running: false; granted: boolean; receiptPresent: boolean } |
-	{ running: true; granted: boolean; managed: boolean; busy: boolean; instanceId: string; host: "standalone" | "embedded" }
+	{ running: true; granted: boolean; managed: boolean; busy: boolean; busyReasons?: string[]; instanceId: string; host: "standalone" | "embedded" }
+
+/** [SKYCODE] Фиксированный allowlist кодов занятости Engine (см. EngineWebSocketServer/Controller). */
+const BUSY_REASON_CODES: readonly string[] = [
+	"external-agent", "owner-client", "background-command", "cancelling",
+	"materializing", "tab-running", "tab-queued", "tab-awaiting",
+]
+
+/**
+ * Поле busyReasons приходит как unknown: допускаются только уникальные строки из allowlist
+ * и согласованность с busy. Отсутствует — undefined (старый Engine без поля).
+ */
+function parseBusyReasons(value: unknown, busy: boolean): string[] | undefined {
+	if (value === undefined) return undefined
+	if (!Array.isArray(value) || value.some((code) => typeof code !== "string" || !BUSY_REASON_CODES.includes(code))) {
+		throw new Error("Invalid Engine busy status")
+	}
+	const reasons = [...new Set(value as string[])]
+	if (reasons.length !== value.length || (reasons.length > 0) !== busy) throw new Error("Invalid Engine busy status")
+	return reasons
+}
 
 export async function managedEngineStatus(input: string): Promise<ManagedStatus> {
 	const identity = await workspaceIdentity(input)
@@ -97,12 +117,16 @@ export async function managedEngineStatus(input: string): Promise<ManagedStatus>
 		if (error instanceof Error && error.message === "Engine control endpoint unavailable") return { running: false, granted, receiptPresent: true }
 		throw error
 	}
-	const info = await response.json() as { workspace?: string; instanceId?: string; host?: string; managed?: boolean; busy?: boolean }
+	const info = await response.json() as { workspace?: string; instanceId?: string; host?: string; managed?: boolean; busy?: boolean; busyReasons?: unknown }
 	if (!info || typeof info.workspace !== "string" || (await workspaceIdentity(info.workspace)).id !== identity.id ||
 		info.instanceId !== pairing.instanceId || info.host !== pairing.host || typeof info.managed !== "boolean" || typeof info.busy !== "boolean") {
 		throw new Error("Engine control identity mismatch")
 	}
-	return { running: true, granted, managed: info.managed, busy: info.busy, instanceId: pairing.instanceId, host: pairing.host }
+	const busyReasons = parseBusyReasons(info.busyReasons, info.busy)
+	return {
+		running: true, granted, managed: info.managed, busy: info.busy,
+		...(busyReasons ? { busyReasons } : {}), instanceId: pairing.instanceId, host: pairing.host,
+	}
 }
 
 export async function startManagedEngine(input: string, enginePath = path.join(__dirname, "engine.js")): Promise<ManagedStatus> {

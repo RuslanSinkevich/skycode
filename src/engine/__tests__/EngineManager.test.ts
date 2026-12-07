@@ -40,9 +40,9 @@ describe("Managed standalone Engine (real Node process)", () => {
 				"await client.connect(new StdioClientTransport({command:process.execPath,args:[adapter,'--workspace',workspace],env:process.env}));",
 				"const call=async(name)=>client.callTool({name,arguments:{}});const invoke=async(name)=>{const r=await call(name);assert.ok(!r.isError,JSON.stringify(r));return JSON.parse(r.content[0].text)};",
 				"try{assert.equal((await client.listTools()).tools.length,13);assert.equal((await invoke('get_engine_status')).granted,false);assert.equal((await call('start_engine')).isError,true);",
-				"await m.authorizeManagedWorkspace(workspace);const started=await invoke('start_engine');assert.equal(started.running,true);assert.equal(started.managed,true);assert.equal((await invoke('get_engine_status')).instanceId,started.instanceId);",
+				"await m.authorizeManagedWorkspace(workspace);const started=await invoke('start_engine');assert.equal(started.running,true);assert.equal(started.managed,true);assert.equal(started.busy,false);assert.deepEqual(started.busyReasons,[]);assert.equal((await invoke('get_engine_status')).instanceId,started.instanceId);",
 				"assert.deepEqual(await invoke('list_sessions'),[]);assert.match(await m.localUiUrl(workspace),/^http:\\/\\/127\\.0\\.0\\.1:/);",
-				"const stopped=await invoke('stop_engine');assert.equal(stopped.running,false);const restarted=await invoke('start_engine');assert.notEqual(restarted.instanceId,started.instanceId);",
+				"const stopped=await invoke('stop_engine');assert.equal(stopped.running,false);const restarted=await invoke('start_engine');assert.notEqual(restarted.instanceId,started.instanceId);assert.equal(restarted.busy,false);assert.deepEqual(restarted.busyReasons,[]);",
 				"assert.equal((await invoke('stop_engine')).running,false);const journal=await invoke('get_engine_diagnostics');assert.ok(journal.entries.some(e=>e.category==='Engine started'));assert.ok(journal.entries.some(e=>e.category==='Engine stopped'));await m.revokeManagedWorkspace(workspace);assert.equal((await invoke('get_engine_status')).granted,false);",
 				"console.log('MANAGED_READY');}finally{try{await m.stopManagedEngine(workspace)}finally{await client.close()}}})().catch(e=>{console.error(e);process.exitCode=1})",
 			].join("\n")

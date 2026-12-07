@@ -164,6 +164,24 @@ describe("Skycode Manager UI (local panel, real HTTP, fake ops)", () => {
 		assert.equal(result.elements.get("status")?.textContent, "остановлен")
 	})
 
+	it("renders busy reasons from the status payload and disables stop while busy", async () => {
+		const html = (await probe(port, { path: "/" })).text
+		const result = runInlineScript(html, token, () =>
+			jsonResponse({ ...RUNNING, busy: true, busyReasons: ["tab-awaiting", "cancelling"], workspace: WORKSPACE }))
+		await result.settle()
+		assert.equal(result.elements.get("status")?.textContent, "запущен (занят: tab-awaiting, cancelling)")
+		assert.equal(result.elements.get("stop")?.disabled, true)
+	})
+
+	it("keeps the old \"запущен (занят)\" text for an Engine without busy reasons", async () => {
+		const html = (await probe(port, { path: "/" })).text
+		const result = runInlineScript(html, token, () =>
+			jsonResponse({ ...RUNNING, busy: true, busyReasons: null, workspace: WORKSPACE }))
+		await result.settle()
+		assert.equal(result.elements.get("status")?.textContent, "запущен (занят)")
+		assert.equal(result.elements.get("stop")?.disabled, true)
+	})
+
 	it("keeps the start/stop error after the follow-up refresh instead of showing Готово", async () => {
 		const html = (await probe(port, { path: "/" })).text
 		const result = runInlineScript(html, token, path =>

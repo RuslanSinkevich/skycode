@@ -5,8 +5,24 @@
  * встают в очередь (статус «в очереди» во вкладке). Один экземпляр на Controller.
  */
 
-/** Максимум одновременных запросов к модели от всех вкладок. */
-export const MAX_CONCURRENT_API_REQUESTS = 3
+/**
+ * Максимум одновременных запросов к модели от всех вкладок.
+ *
+ * [SKYCODE] По умолчанию 1 — консервативный лимит для корпоративного сервера.
+ * Поднять можно переменной окружения (см. resolveApiSlotLimit).
+ */
+export const MAX_CONCURRENT_API_REQUESTS = 1
+
+/** Верхняя граница, которую вообще разрешает конфигурация. */
+const MAX_ALLOWED_API_REQUESTS = 3
+
+/**
+ * Значение слота из строки окружения: допускаются ровно '1', '2', '3'.
+ * Всё остальное (пусто, мусор, '03', '0x3', ' 3 ') — 1, чтобы не уронить расширение.
+ */
+export function resolveApiSlotLimit(value: string | undefined): number {
+	return value === "2" ? 2 : value === "3" ? 3 : MAX_CONCURRENT_API_REQUESTS
+}
 
 interface Waiter {
 	ownerId: string
@@ -17,7 +33,13 @@ export class ApiSlotLimiter {
 	private active = 0
 	private readonly queue: Waiter[] = []
 
-	constructor(private readonly limit: number = MAX_CONCURRENT_API_REQUESTS) {}
+	constructor(
+		private readonly limit: number = resolveApiSlotLimit(process.env.SKYCODE_MAX_CONCURRENT_LLM_REQUESTS),
+	) {
+		if (!Number.isInteger(limit) || limit < 1 || limit > MAX_ALLOWED_API_REQUESTS) {
+			throw new RangeError(`ApiSlotLimiter: limit must be an integer 1..${MAX_ALLOWED_API_REQUESTS}, got ${limit}`)
+		}
+	}
 
 	/**
 	 * Занять слот. Возвращает функцию освобождения (идемпотентную).
