@@ -99,4 +99,50 @@ describe("Engine reliability", () => {
 			await fs.rm(dir, { recursive: true, force: true })
 		}
 	})
+	it("finds ripgrep in a VS Code 1.122 release-hash folder without scanning other subfolders", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "skycode-vscode-release-"))
+		// Isolate from real installs and from a ripgrep already on PATH; the fixture is the only source.
+		const envKeys = ["PATH", "LOCALAPPDATA", "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] as const
+		const savedEnv = new Map<string, string | undefined>(envKeys.map((key) => [key, process.env[key]]))
+		try {
+			const name = process.platform === "win32" ? "rg.exe" : "rg"
+			const launcher = process.platform === "win32" ? "code.cmd" : "code"
+			const appDirectory = path.join(dir, "bin")
+			await fs.mkdir(appDirectory, { recursive: true })
+			await fs.writeFile(path.join(appDirectory, launcher), "", { mode: 0o700 })
+			process.env.PATH = appDirectory
+			for (const key of envKeys) if (key !== "PATH") delete process.env[key]
+			const extensionDirectory = path.join(dir, "extension")
+			await fs.mkdir(extensionDirectory, { recursive: true })
+			const platformArch = process.platform + "-" + process.arch
+			const modules = path.join("node_modules", "@vscode", "ripgrep-universal", "bin", platformArch)
+			// New layout: resources/app/<commitHash>/resources/app/node_modules/@vscode/ripgrep-universal/bin/<platform>-<arch>.
+			const releaseApp = path.join(dir, "resources", "app", "3f7f6a4b2c1d0e9a8b7c6d5e4f3a2b1c0d9e8f7a", "resources", "app")
+			const bundled = path.join(releaseApp, modules, name)
+			await fs.mkdir(path.dirname(bundled), { recursive: true })
+			await fs.writeFile(bundled, "", { mode: 0o700 })
+			// Exact equality proves the nested release folder was used, not a real install.
+			assert.equal(await resolveNodeBinary(name, extensionDirectory), bundled)
+			// A sibling folder that is not a release hash must not be scanned.
+			const other = path.join(dir, "resources", "app", "locales", "node_modules", "@vscode", "ripgrep", "bin")
+			await fs.mkdir(other, { recursive: true })
+			await fs.writeFile(path.join(other, name), "", { mode: 0o700 })
+			await fs.rm(bundled)
+			// A real install or a system ripgrep may still be reachable on macOS/Linux, so only assert that the
+			// non-hash sibling folder is never picked: either another path is returned or the resolver gives up.
+			let resolved: string | undefined
+			try {
+				resolved = await resolveNodeBinary(name, extensionDirectory)
+			} catch (error) {
+				assert.match(String(error), /unavailable/)
+			}
+			if (resolved !== undefined) assert.notEqual(resolved, path.join(other, name))
+		} finally {
+			for (const [key, value] of savedEnv) {
+				if (value === undefined) delete process.env[key]
+				else process.env[key] = value
+			}
+			await fs.rm(dir, { recursive: true, force: true })
+		}
+	})
 })
