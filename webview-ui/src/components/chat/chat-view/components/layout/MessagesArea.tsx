@@ -56,7 +56,7 @@ export const MessagesArea: React.FC<MessagesAreaProps> = ({
 	)
 
 	return (
-		<div className="overflow-hidden flex flex-col h-full relative">
+		<div className="overflow-hidden flex flex-col h-full relative skycode-chat-messages">
 			{/* Scroll anchoring stays ON here: it is what keeps the text you are
 			    reading still when something above the viewport grows (code
 			    highlighting, a late image, an expanding block). Only the footer

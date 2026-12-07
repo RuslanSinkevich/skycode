@@ -365,3 +365,103 @@ table.md-table th {
 table.md-table tr:nth-child(even) {
 	background-color: var(--vscode-editor-lineHighlightBackground, rgba(255, 255, 255, 0.02));
 }
+
+/* Standalone uses the same theme contract as the VS Code webview. */
+html[data-skycode-engine] {
+	color-scheme: dark;
+	--vscode-font-family: system-ui, sans-serif;
+	--vscode-font-size: 14px;
+	--vscode-editor-font-family: Consolas, monospace;
+	--vscode-editor-font-size: 13px;
+	--vscode-editor-line-height: 1.5;
+	--vscode-sideBar-background: #252526;
+	--vscode-sidebar-background: var(--vscode-sideBar-background);
+	--vscode-sideBar-foreground: #cccccc;
+	--vscode-foreground: #d4d4d4;
+	--vscode-descriptionForeground: #a0a0a0;
+	--vscode-editor-background: #1e1e1e;
+	--vscode-editor-foreground: #d4d4d4;
+	--vscode-editor-border: #3c3c3c;
+	--vscode-panel-border: #444;
+	--vscode-editorGroup-border: #444;
+	--vscode-editorWidget-border: #444;
+	--vscode-focusBorder: #007fd4;
+	--vscode-input-background: #3c3c3c;
+	--vscode-input-foreground: #eee;
+	--vscode-input-border: #555;
+	--vscode-input-placeholderForeground: #aaa;
+	--vscode-button-background: #0e639c;
+	--vscode-button-foreground: #fff;
+	--vscode-button-hoverBackground: #1177bb;
+	--vscode-button-secondaryBackground: #3a3d41;
+	--vscode-button-secondaryHoverBackground: #45494e;
+	--vscode-button-secondaryForeground: #eee;
+	--vscode-list-activeSelectionBackground: #094771;
+	--vscode-list-activeSelectionForeground: #fff;
+	--vscode-list-hoverBackground: #2a2d2e;
+	--vscode-toolbar-hoverBackground: #383838;
+	--vscode-menu-background: #252526;
+	--vscode-menu-foreground: #eee;
+	--vscode-menu-border: #555;
+	--vscode-menu-shadow: #0008;
+	--vscode-widget-shadow: #0008;
+	--vscode-textLink-foreground: #4daafc;
+	--vscode-textLink-activeForeground: #82caff;
+	--vscode-textCodeBlock-background: #1e1e1e;
+	--vscode-textBlockQuote-background: #2b2b2b;
+	--vscode-textBlockQuote-foreground: #ccc;
+	--vscode-badge-background: #4d4d4d;
+	--vscode-badge-foreground: #fff;
+	--vscode-errorForeground: #f48771;
+	--vscode-charts-green: #89d185;
+	--vscode-charts-yellow: #cca700;
+	--vscode-editorWarning-foreground: #cca700;
+	--vscode-icon-foreground: #ccc;
+	--vscode-diffEditor-insertedTextBackground: #315b3266;
+	--vscode-diffEditor-removedTextBackground: #8b333366;
+	--vscode-scrollbarSlider-background: #79797966;
+	--vscode-scrollbarSlider-hoverBackground: #646464aa;
+	--vscode-scrollbarSlider-activeBackground: #bfbfbf66;
+	background: var(--vscode-sideBar-background);
+	color: var(--vscode-foreground);
+	font-family: var(--vscode-font-family);
+}
+.skycode-engine-disconnected {
+	position: fixed;
+	inset: 0;
+	z-index: 10000;
+	display: grid;
+	place-content: center;
+	padding: 2rem;
+	background: #252526;
+	color: #eee;
+	text-align: center;
+	font: 16px system-ui, sans-serif;
+}
+
+/* The browser has no host-injected icon font or theme variables. Keep this scoped to the standalone page. */
+@font-face {
+	font-family: "skycode-browser-codicon";
+	src: url("../../node_modules/@vscode/codicons/dist/codicon.ttf") format("truetype");
+	font-display: block;
+}
+html[data-skycode-engine] .codicon,
+html[data-skycode-engine] .codicon::before {
+	font-family: "skycode-browser-codicon" !important;
+}
+html[data-skycode-engine] body,
+html[data-skycode-engine] #root {
+	overflow: hidden;
+}
+
+html[data-skycode-engine] .skycode-chat-body {
+	min-height: 0;
+}
+html[data-skycode-engine] .skycode-chat-messages {
+	height: auto;
+	min-height: 0;
+	flex: 1 1 0;
+}
+html[data-skycode-engine] .skycode-chat-footer {
+	flex: 0 0 auto;
+}

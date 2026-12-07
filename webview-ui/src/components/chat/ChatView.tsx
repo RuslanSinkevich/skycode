@@ -295,7 +295,7 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 
 	return (<>
 		<ChatLayout isHidden={isHidden}>
-			<div className="flex flex-col flex-1 overflow-hidden">
+			<div className="flex flex-col flex-1 overflow-hidden skycode-chat-body">
 				{showNavbar && <Navbar />}
 				<TabStrip pendingTab={pendingTab} onPendingTab={setPendingTab} onToggleHistory={() => setHistoryDrawerOpen((open) => !open)} />
 				{switching ? null : task ? (
@@ -317,7 +317,7 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 					/>
 				)}
 			</div>
-			<footer aria-busy={switching} className="bg-(--vscode-sidebar-background)" style={{ gridRow: "2", visibility: switching ? "hidden" : undefined }}>
+			<footer aria-busy={switching} className="bg-(--vscode-sidebar-background) skycode-chat-footer" style={{ gridRow: "2", visibility: switching ? "hidden" : undefined }}>
 				<PendingChangesBar />
 				<ApprovalBar
 					approvals={session.approvals}

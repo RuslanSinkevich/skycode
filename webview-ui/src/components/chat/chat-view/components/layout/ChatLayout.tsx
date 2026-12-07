@@ -30,6 +30,10 @@ const ChatLayoutContainer = styled.div.withConfig({
 	height: 100%;
 	min-height: 100vh;
 	position: relative;
+	html[data-skycode-engine] & {
+		grid-template-rows: minmax(0, 1fr);
+		min-height: 0;
+	}
 `
 
 const MainContent = styled.div`
@@ -37,4 +41,8 @@ const MainContent = styled.div`
 	flex-direction: column;
 	overflow: hidden;
 	grid-row: 1;
+	html[data-skycode-engine] & {
+		min-height: 0;
+		min-width: 0;
+	}
 `

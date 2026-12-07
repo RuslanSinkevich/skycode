@@ -1,8 +1,8 @@
 import platformConfigs from "./platform-configs.json"
+import { BrowserRpcTransport } from "./BrowserRpcTransport"
 
 /**
- * Webview platform settings. Skycode runs only inside VS Code, so there is a single configuration;
- * messages to the extension go through the VS Code webview API without extra encoding.
+ * Shared platform contract for Embedded and Standalone. Both use the same ProtoBus messages.
  */
 export interface PlatformConfig {
 	showNavbar: boolean
@@ -20,9 +20,14 @@ declare global {
 // Initialize the vscode API if available
 const vsCodeApi = typeof acquireVsCodeApi === "function" ? acquireVsCodeApi() : null
 
+const browserMode = !vsCodeApi && typeof document !== "undefined" && document.body?.hasAttribute("data-skycode-engine")
+const browserTransport = browserMode ? new BrowserRpcTransport() : undefined
+
 const postMessage: PostMessageFunction = (message: any) => {
 	if (vsCodeApi) {
 		vsCodeApi.postMessage(message)
+	} else if (browserTransport) {
+		browserTransport.postMessage(message)
 	} else {
 		console.log("postMessage fallback: ", message)
 	}
@@ -30,12 +35,12 @@ const postMessage: PostMessageFunction = (message: any) => {
 
 // Callers should use this in the situations where the react component is not available.
 export const PLATFORM_CONFIG: PlatformConfig = {
-	showNavbar: platformConfigs.vscode.showNavbar,
+	showNavbar: browserMode || platformConfigs.vscode.showNavbar,
 	postMessage,
 	encodeMessage: <T>(message: T, _encoder: (_: T) => unknown) => message,
 	decodeMessage: <T>(message: any, _decoder: (_: { [key: string]: any }) => T) => message,
 	togglePlanActKeys: platformConfigs.vscode.togglePlanActKeys,
-	supportsTerminalMentions: platformConfigs.vscode.supportsTerminalMentions,
+	supportsTerminalMentions: !browserMode && platformConfigs.vscode.supportsTerminalMentions,
 }
 
 // Function types for platform-specific behaviors
