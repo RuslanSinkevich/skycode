@@ -110,6 +110,28 @@ Details: [Context management](./docs/en/architecture/context-management.md).
 
 Connect servers over Model Context Protocol: `stdio`, SSE and Streamable HTTP. MCP tool calls require approval by default. See [MCP](./docs/en/systems/mcp.md).
 
+### External API (v1)
+
+Skycode exposes an independent local HTTP API. Enable External Access in a trusted workspace; the API itself needs no MCP server, cloud tunnel or separate account. It is disabled by default and listens only on `127.0.0.1`.
+
+For a single local workspace folder, Skycode publishes a private JSON `{ "url": "http://127.0.0.1:PORT", "token": "..." }` at `~/.skycode/external-access/v1/<hash>.json`. `<hash>` is the lowercase hex SHA-256 of the UTF-8 absolute path (`path.resolve`, additionally `toLowerCase()` on Windows). Tokens rotate on activation. A stale receipt may remain after shutdown, so clients must check the live API. Manual export is also available. Never paste the token into chat or commit the file; restrict it to the local user. This is not isolation from other processes of that user.
+
+Send `Authorization: Bearer <token>` and `Host: 127.0.0.1:PORT` without an `Origin` header. Text POST requests use JSON `{ "prompt": "..." }`. First call `GET /health` (`protocol: 1`) and `GET /workspace`; verify matching `instanceId` and expected workspace. Operations depend on the selected mode:
+
+| Method and path | Purpose |
+|---|---|
+| `GET /health`, `GET /workspace` | Capabilities and workspace |
+| `POST /agent/tasks` | Start an agent task (up to 4096 UTF-8 bytes) |
+| `GET /agent/sessions` | External sessions |
+| `POST /agent/sessions/{sessionId}/tasks` | Continue a session |
+| `GET /agent/tasks/{id}` | Status, result, pending approval |
+| `GET /agent/tasks/{id}/events` | Task events |
+| `POST /agent/tasks/{id}/cancel` | Cancel |
+| `POST /agent/tasks/{id}/approvals/{approvalId}/approve` or `/reject` | Decide an exact pending command, only with explicitly delegated approvals |
+| `POST /tasks`, `GET /tasks/{id}`, `POST /tasks/{id}/cancel` | Tool-free text analysis in analysis mode |
+
+External clients own their transport, user authorization and API adaptation (for example MCP). Automatic local API startup is separately authorized for trusted or per-task confirmation modes. Full access requires fresh local confirmation after restart. The agent uses normal tools and OS-user permissions; it is not sandboxed.
+
 ### Long-term memory
 
 The agent remembers what matters on its own: about you (name, how to work with you) in the shared memory for all projects, about the project in this project's memory. It saves only from your own words, at most 3 entries per task; every save shows up in the chat as a service row with "Undo". A new entry stays unconfirmed until it survives two other tasks. The list, editing and deletion are in the "Memory" settings tab. See [Context management](./docs/en/architecture/context-management.md).

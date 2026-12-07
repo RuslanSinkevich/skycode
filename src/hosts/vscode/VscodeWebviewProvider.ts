@@ -234,7 +234,12 @@ export class VscodeWebviewProvider extends WebviewProvider implements vscode.Web
 				try {
 					switch (request.action) {
 						case "start":
-							await vscode.commands.executeCommand("skycode.externalAccess.start", request.mode, request.port)
+							await vscode.commands.executeCommand(
+								"skycode.externalAccess.start",
+								request.mode,
+								request.port,
+								request.autoConnect === true,
+							)
 							break
 						case "stop":
 							await vscode.commands.executeCommand("skycode.externalAccess.stop")
