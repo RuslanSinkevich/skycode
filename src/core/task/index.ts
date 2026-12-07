@@ -46,7 +46,7 @@ import { processFilesIntoText } from "@integrations/misc/extract-text"
 import { showSystemNotification } from "@integrations/notifications"
 import { ITerminalManager } from "@integrations/terminal/types"
 import { BrowserSession } from "@services/browser/BrowserSession"
-import { UrlContentFetcher } from "@services/browser/UrlContentFetcher"
+import { UrlContentFetcher, type UrlContentFetcherContext } from "@services/browser/UrlContentFetcher"
 import { McpHub } from "@services/mcp/McpHub"
 import { ApiConfiguration } from "@shared/api"
 import { findLast, findLastIndex } from "@shared/array"
@@ -105,10 +105,9 @@ import { ApiFormat } from "@/shared/proto/skycode/models"
 import { Logger } from "@/shared/services/Logger"
 import { getGitStatusCompact } from "@/utils/git"
 import { RuleContextBuilder } from "../context/instructions/user-instructions/RuleContextBuilder"
-import { ensureLocalSkycodeDirExists } from "../context/instructions/user-instructions/rule-helpers"
+import { ensureLocalSkycodeDirExists, type RuleStateHost } from "../context/instructions/user-instructions/rule-helpers"
 import { discoverSkills, getAvailableSkills } from "../context/instructions/user-instructions/skills"
 import { refreshWorkflowToggles } from "../context/instructions/user-instructions/workflows"
-import { Controller } from "../controller"
 import { executeHook } from "../hooks/hook-executor"
 import { StateManager } from "../storage/StateManager"
 import { buildEnvironmentDetails } from "./environmentDetails"
@@ -122,8 +121,21 @@ import { buildUserFeedbackContent } from "./utils/buildUserFeedbackContent"
 
 export type ToolResponse = SkycodeToolResponseContent
 
+interface TaskController extends RuleStateHost {
+	readonly context: UrlContentFetcherContext
+	readonly activeTask: {
+		readonly taskState: { autoRetryAttempts: number }
+		handleWebviewAskResponse(response: SkycodeAskResponse, text?: string, images?: string[]): Promise<void>
+	} | null | undefined
+	updateBackgroundCommandState(
+		isRunning: boolean,
+		taskId: string,
+	): ReturnType<NonNullable<CommandExecutorCallbacks["updateBackgroundCommandState"]>>
+	toggleActModeForYoloMode(): Promise<boolean>
+}
+
 type TaskParams = {
-	controller: Controller
+	controller: TaskController
 	mcpHub: McpHub
 	updateTaskHistory: (historyItem: HistoryItem) => Promise<HistoryItem[]>
 	postStateToWebview: () => Promise<void>
@@ -239,7 +251,7 @@ export class Task {
 	}
 
 	// Core dependencies
-	private controller: Controller
+	private controller: TaskParams["controller"]
 	private mcpHub: McpHub
 
 	// Service handlers
