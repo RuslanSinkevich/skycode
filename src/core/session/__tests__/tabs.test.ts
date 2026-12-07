@@ -43,6 +43,14 @@ describe("deriveTabStatus", () => {
 	it("aborted task without resume ask is stopped", () => {
 		deriveTabStatus({ hasTask: true, aborted: true, messages: [say("text")] }).should.equal("stopped")
 	})
+	it("aborted wins over blocking asks", () => {
+		for (const a of ["mistake_limit_reached", "api_req_failed", "command", "tool"]) {
+			deriveTabStatus({ hasTask: true, aborted: true, messages: [say("task"), ask(a)] }).should.equal("stopped")
+		}
+	})
+	it("aborted wins over waiting for an API slot", () => {
+		deriveTabStatus({ hasTask: true, aborted: true, isWaitingForApiSlot: true, messages: [ask("tool")] }).should.equal("stopped")
+	})
 })
 
 describe("deriveTabTitle", () => {

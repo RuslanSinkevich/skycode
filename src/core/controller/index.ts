@@ -1303,6 +1303,7 @@ export class Controller {
 	hasActiveWork(): boolean {
 		return (
 			this.backgroundCommandRunning ||
+			this.cancelInProgress.size > 0 ||
 			this.materializing.size > 0 ||
 			this.getTabs([]).some((tab) => tab.status === "running" || tab.status === "queued" || tab.status === "awaiting")
 		)

@@ -34,6 +34,9 @@ export function deriveTabStatus(input: TabStatusInput): TabStatus {
 	if (!input.hasTask) {
 		return "idle"
 	}
+	if (input.aborted) {
+		return "stopped"
+	}
 	if (input.isWaitingForApiSlot) {
 		return "queued"
 	}
@@ -51,9 +54,6 @@ export function deriveTabStatus(input: TabStatusInput): TabStatus {
 		if (last.ask && !NON_BLOCKING_ASKS.has(last.ask)) {
 			return "awaiting"
 		}
-	}
-	if (input.aborted) {
-		return "stopped"
 	}
 	return "running"
 }
