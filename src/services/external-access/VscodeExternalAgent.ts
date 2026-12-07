@@ -145,6 +145,11 @@ export function createVscodeExternalAgent(
 						return makeHandle(previousTs)
 					},
 					cancel: () => controller.stopExternalTask(sessionId, ownedTask),
+					isOwned: owned,
+					close: async () => {
+						if (!ready() || receipt === undefined) throw new Error("External session is no longer completed")
+						await controller.stopExternalTask(sessionId, ownedTask, receipt)
+					},
 				}
 			}
 			return makeHandle()

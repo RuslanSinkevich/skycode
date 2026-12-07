@@ -29,6 +29,10 @@ export interface ExternalAgentHandle {
 	decideApproval?(id: string, decision: "approve" | "reject"): boolean
 	canContinue?(): boolean
 	continue?(prompt: string, signal: AbortSignal): Promise<ExternalAgentHandle | undefined>
+	/** [SKYCODE] Закрыть завершённую сессию: owned-вкладка удаляется, история задачи остаётся. */
+	close?(): Promise<void>
+	/** [SKYCODE]false — задачу уже заменили или её вкладку закрыли, владение потеряно. */
+	isOwned?(): boolean
 }
 export type ExternalAgentLauncher = (prompt: string, signal: AbortSignal) => Promise<ExternalAgentHandle | undefined>
 export type AgentJobStatus = AgentStatus | "awaiting_launch_approval" | "rejected" | "cancelling" | "cancelled" | "timed_out"
@@ -75,6 +79,8 @@ export class ExternalAgentTasks {
 	private readonly diagnosticMessages = new Map<string, AgentDiagnosticMessage[]>()
 	private readonly lastProgress = new Map<string, number>()
 	private closed = false
+	/** [SKYCODE] Идёт закрытие сессий: запускать/продолжать задачи нельзя. */
+	private closing = false
 
 	constructor(
 		private readonly launch: ExternalAgentLauncher,
@@ -86,7 +92,7 @@ export class ExternalAgentTasks {
 	) {}
 
 	get busy(): boolean {
-		if (this.active) return true
+		if (this.active || this.closing) return true
 		if (this.quarantine) {
 			try {
 				const state = this.quarantine.snapshot().status
@@ -99,16 +105,38 @@ export class ExternalAgentTasks {
 	}
 
 	listSessions() {
+		this.pruneClosedSessions()
 		return Array.from(this.sessions, ([sessionId, receipt]) => ({
 			sessionId,
 			taskId: receipt.handle.taskId,
 			lastJobId: receipt.jobId,
 			continuable: !this.closed && !this.busy && this.canContinue(receipt.handle),
+			closable: !this.closed && !this.busy && this.isCloseable(receipt.handle),
 		}))
 	}
 
 	private canContinue(handle: ExternalAgentHandle): boolean {
 		try { return !!handle.continue && handle.canContinue?.() === true } catch { return false }
+	}
+
+	private isCloseable(handle: ExternalAgentHandle): boolean {
+		return !!handle.close && this.canContinue(handle)
+	}
+
+	/**
+	 * [SKYCODE] Убираем только те receipts, чьё владение точно потеряно (isOwned() === false).
+	 * Исключение из isOwned — не доказательство закрытия, receipt остаётся.
+	 */
+	private pruneClosedSessions(): void {
+		for (const [sessionId, receipt] of Array.from(this.sessions)) {
+			let lost = false
+			try {
+				lost = receipt.handle.isOwned?.() === false
+			} catch {
+				lost = false
+			}
+			if (lost) this.sessions.delete(sessionId)
+		}
 	}
 
 	getEvents(id: string): AgentEvent[] | undefined {
@@ -134,8 +162,11 @@ export class ExternalAgentTasks {
 
 	submit(prompt: string, sessionId?: string): ExternalAgentJob {
 		if (this.closed || this.busy) throw new Error("Agent unavailable or busy")
+		this.pruneClosedSessions()
 		const prior = sessionId === undefined ? undefined : this.sessions.get(sessionId)
 		if (sessionId !== undefined && (!prior || !this.canContinue(prior.handle))) throw new Error("Session is not continuable")
+		// [SKYCODE] Живые завершённые сессии не вытесняем: вместо этого просим закрыть.
+		if (sessionId === undefined && this.sessions.size >= MAX_HISTORY) throw new Error("Close completed sessions before starting a new task")
 		while (this.jobs.size >= MAX_HISTORY) {
 			const oldest = this.jobs.keys().next()
 			if (oldest.done) break
@@ -198,6 +229,8 @@ export class ExternalAgentTasks {
 				if (!signal.aborted) job.status = "rejected"
 				return
 			}
+			// [SKYCODE] Продолжение реально получилось — старый receipt больше не нужен. При отказе запуска он остаётся.
+			if (previous) this.sessions.delete(previous.sessionId)
 			active.handle = handle
 			job.sessionId = handle.sessionId
 			job.taskId = handle.taskId
@@ -211,14 +244,9 @@ export class ExternalAgentTasks {
 				job.error = snapshot.error
 				this.record(job, snapshot.progress)
 				if (snapshot.status === "completed") {
-					if (this.canContinue(handle)) {
+					if (this.canContinue(handle) || !!handle.close) {
 						this.sessions.delete(handle.sessionId)
 						this.sessions.set(handle.sessionId, { handle, jobId: job.id })
-						while (this.sessions.size > MAX_HISTORY) {
-							const oldest = this.sessions.keys().next()
-							if (oldest.done) break
-							this.sessions.delete(oldest.value)
-						}
 					}
 					job.result = snapshot.result
 					job.resultTruncated = snapshot.resultTruncated
@@ -267,6 +295,51 @@ export class ExternalAgentTasks {
 			this.record(job)
 			if (this.active === active) this.active = undefined
 		}
+	}
+
+	/** [SKYCODE] Закрывает одну завершённую сессию: owned-вкладка удаляется, история задачи остаётся. */
+	async closeSession(sessionId: string): Promise<{ closed: string }> {
+		if (this.closed || this.busy) throw new Error("Agent unavailable or busy")
+		const receipt = this.sessions.get(sessionId)
+		if (!receipt || !this.isCloseable(receipt.handle)) throw new Error("Session is not closeable")
+		this.closing = true
+		try {
+			await receipt.handle.close!()
+			// [SKYCODE] receipt снимаем только после успешного закрытия.
+			this.sessions.delete(sessionId)
+		} finally {
+			this.closing = false
+		}
+		return { closed: sessionId }
+	}
+
+	/** [SKYCODE] Закрывает все closeable сессии. Один lock на всю операцию; jobs/events/diagnostics не трогаем. */
+	async closeCompletedSessions(): Promise<{ closed: string[]; skipped: string[]; failed: string[] }> {
+		if (this.closed || this.busy) throw new Error("Agent unavailable or busy")
+		this.pruneClosedSessions()
+		const closed: string[] = []
+		const skipped: string[] = []
+		const failed: string[] = []
+		this.closing = true
+		try {
+			for (const [sessionId, receipt] of Array.from(this.sessions)) {
+				if (!this.isCloseable(receipt.handle)) {
+					skipped.push(sessionId)
+					continue
+				}
+				try {
+					await receipt.handle.close!()
+					this.sessions.delete(sessionId)
+					closed.push(sessionId)
+				} catch {
+					// [SKYCODE] Наружу только факт неудачи: деталей локального окна клиенту не отдаём.
+					failed.push(sessionId)
+				}
+			}
+		} finally {
+			this.closing = false
+		}
+		return { closed, skipped, failed }
 	}
 
 	dispose(): void {

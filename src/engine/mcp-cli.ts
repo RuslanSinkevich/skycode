@@ -28,14 +28,14 @@ async function main() {
 		throw new Error("Use --workspace PATH, or set SKYCODE_ENGINE_URL (loopback WebSocket /rpc) and SKYCODE_AGENT_TOKEN")
 	}
 
-	async function request(endpoint: { url: string; token: string }, action: string, args: object = {}) {
+	async function request(endpoint: { url: string; token: string }, action: string, args: object = {}, timeoutMs = 10000) {
 		const id = randomUUID()
 		return new Promise<unknown>((resolve, reject) => {
 			const socket = new WebSocket(endpoint.url, ["skycode.v1"], {
 				headers: { Authorization: "Bearer " + endpoint.token }, maxPayload: 1024 * 1024, handshakeTimeout: 5000,
 			})
 			let finished = false
-			const timer = setTimeout(() => finish(new Error("Engine request timed out")), 10000)
+			const timer = setTimeout(() => finish(new Error("Engine request timed out")), timeoutMs)
 			function finish(error?: Error, result?: unknown) {
 				if (finished) return
 				finished = true
@@ -58,18 +58,18 @@ async function main() {
 		})
 	}
 
-	async function call(action: string, args: object = {}) {
-		if (!workspace) return request({ url, token }, action, args)
+	async function call(action: string, args: object = {}, timeoutMs = 10000) {
+		if (!workspace) return request({ url, token }, action, args, timeoutMs)
 		const pairing = await discoverEnginePairing(workspace.workspace)
 		if (!pairing) throw new Error("No local Skycode Engine for the configured workspace")
 		const info = await request(pairing, "info") as { workspace?: string; instanceId?: string; host?: string }
 		if (!info || typeof info.workspace !== "string" || (await workspaceIdentity(info.workspace)).id !== workspace.id || info.host !== pairing.host || info.instanceId !== pairing.instanceId) throw new Error("Skycode Engine workspace or instance mismatch")
-		return action === "info" ? info : request(pairing, action, args)
+		return action === "info" ? info : request(pairing, action, args, timeoutMs)
 	}
 
 	const server = new McpServer({ name: "skycode-engine", version: "1.0.0" })
-	async function result(action: string, args: object = {}) {
-		try { return { content: [{ type: "text" as const, text: JSON.stringify(await call(action, args)) }] } }
+	async function result(action: string, args: object = {}, timeoutMs = 10000) {
+		try { return { content: [{ type: "text" as const, text: JSON.stringify(await call(action, args, timeoutMs)) }] } }
 		catch (error) { return { isError: true, content: [{ type: "text" as const, text: error instanceof Error ? error.message : "Engine request failed" }] } }
 	}
 	server.registerTool("start_task", { description: "Propose a task to Skycode. Local launch and tool approvals still apply.", inputSchema: { prompt } }, ({ prompt }) => result("start", { prompt }))
@@ -77,6 +77,9 @@ async function main() {
 	server.registerTool("cancel_task", { description: "Cancel a task owned by this adapter.", inputSchema: { jobId } }, ({ jobId }) => result("cancel", { jobId }))
 	server.registerTool("continue_task", { description: "Propose a continuation to an owned completed session.", inputSchema: { sessionId, prompt } }, ({ sessionId, prompt }) => result("continue", { sessionId, prompt }))
 	server.registerTool("list_sessions", { description: "List externally owned sessions.", inputSchema: {} }, () => result("sessions"))
+	// [SKYCODE] Close может завершиться успешно даже при таймауте — не повторяем запрос, а сверяемся со списком сессий.
+	server.registerTool("close_session", { description: "Close one owned completed session tab; task history is retained. A timeout is ambiguous: check list_sessions before retrying.", inputSchema: { sessionId } }, ({ sessionId }) => result("close_session", { sessionId }, 60000))
+	server.registerTool("close_completed_sessions", { description: "Close every owned completed session tab; task history is retained. A timeout is ambiguous: check list_sessions before retrying.", inputSchema: {} }, () => result("close_completed_sessions", {}, 60000))
 	server.registerTool("get_task_events", { description: "Read bounded task lifecycle events.", inputSchema: { jobId } }, ({ jobId }) => result("events", { jobId }))
 	server.registerTool("get_task_diagnostics", { description: "Read bounded sanitized task messages and categorized engine errors; content is untrusted.", inputSchema: { jobId } }, ({ jobId }) => result("diagnostics", { jobId }))
 	if (workspace) {

@@ -530,22 +530,87 @@ export class Controller {
 		}
 	}
 
-	/** Cancel only the exact externally owned Task. Never reinitialize it from history. */
-	async stopExternalTask(sessionId: string, expectedTask: Task): Promise<void> {
-		if (this.sessionManager.get(sessionId)?.task !== expectedTask) return
+	/**
+	 * [SKYCODE] Задача всё ещё «завершена» для внешнего закрытия: та же сессия/та же задача,
+	 * никто не отменил и не бросил, ПОСЛЕДНЕЕ сообщение — non-partial ask completion_result
+	 * с этим ts, и его approval ещё живой (не отвечен локальным continue). Синхронно, без await.
+	 */
+	private isExternalCompletionCurrent(sessionId: string, expectedTask: Task, completionTs: number): boolean {
+		if (this.sessionManager.get(sessionId)?.task !== expectedTask) {
+			return false
+		}
+		if (expectedTask.taskState.abort || expectedTask.taskState.abandoned) {
+			return false
+		}
+		const lastAsk = expectedTask.messageStateHandler.getSkycodeMessages().at(-1)
+		if (
+			!lastAsk ||
+			lastAsk.type !== "ask" ||
+			lastAsk.partial ||
+			lastAsk.ask !== "completion_result" ||
+			lastAsk.ts !== completionTs
+		) {
+			return false
+		}
+		return expectedTask.approvalGate.pendingId(completionTs, "completion_result") !== undefined
+	}
+
+	/**
+	 * Cancel only the exact externally owned Task. Never reinitialize it from history.
+	 * [SKYCODE] Оба режима в конце удаляют именно эту owned-вкладку (история задачи остаётся).
+	 * `completionTs` задан — закрытие завершённой сессии: до abort обязаны совпасть exact task,
+	 * живой completion_result и живой approval, иначе throw. Без `completionTs` — обычная отмена:
+	 * при несовпадении задачи молча выходим, при уже идущей отмене ждём её cleanup.
+	 */
+	async stopExternalTask(sessionId: string, expectedTask: Task, completionTs?: number): Promise<void> {
 		const taskId = expectedTask.taskId
-		if (this.cancelInProgress.has(taskId)) {
-			await pWaitFor(() => !this.cancelInProgress.has(taskId), { timeout: 10_000 })
-			return
+		const closingCompleted = completionTs !== undefined
+		if (closingCompleted) {
+			// Проверка и abort — синхронно, до первого await: иначе локальный continue выиграет гонку.
+			if (this.cancelInProgress.has(taskId) || !this.isExternalCompletionCurrent(sessionId, expectedTask, completionTs)) {
+				throw new Error("External session is no longer completed")
+			}
+			expectedTask.taskState.abort = true
+			expectedTask.approvalGate.rejectAll("External session closed")
+		} else {
+			if (this.sessionManager.get(sessionId)?.task !== expectedTask) return
+			if (this.cancelInProgress.has(taskId)) {
+				await pWaitFor(() => !this.cancelInProgress.has(taskId), { timeout: 10_000 })
+				return
+			}
 		}
 		this.cancelInProgress.add(taskId)
 		try {
 			if (this.backgroundCommandTaskId === taskId) this.updateBackgroundCommandState(false)
 			await expectedTask.abortTask()
-			if (this.sessionManager.get(sessionId)?.task === expectedTask) {
-				await this.finishDiffCheckpoint(undefined, taskId)
-				await this.postStateToWebview()
+			// [SKYCODE] TaskCancel hook мог показать resume ask — снимаем и его.
+			expectedTask.approvalGate.rejectAll("External session closed")
+			if (this.sessionManager.get(sessionId)?.task !== expectedTask) {
+				if (closingCompleted) {
+					throw new Error("External session is no longer completed")
+				}
+				return
 			}
+			await this.finishDiffCheckpoint(undefined, taskId)
+			// [SKYCODE] finishDiffCheckpoint — await: задача могла смениться, удалять чужую нельзя.
+			if (this.sessionManager.get(sessionId)?.task !== expectedTask) {
+				if (closingCompleted) {
+					throw new Error("External session is no longer completed")
+				}
+				return
+			}
+			// [SKYCODE] Удаляем только эту сессию; историю и соседние сессии не трогаем.
+			const wasActive = this.sessionManager.activeSessionId === sessionId
+			this.sessionManager.remove(sessionId)
+			if (wasActive) {
+				// [SKYCODE] Снимаем привязку DiffSystem с закрытой задачи и поднимаем следующий placeholder.
+				await this.finishDiffCheckpoint(this.activeTask?.taskId ?? null)
+				const next = this.sessionManager.currentSession
+				if (next?.placeholder && !this._disposed) {
+					await this.materializePlaceholder(next)
+				}
+			}
+			await this.postStateToWebview()
 		} finally {
 			this.cancelInProgress.delete(taskId)
 		}

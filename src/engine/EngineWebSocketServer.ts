@@ -151,7 +151,7 @@ export async function startEngineServer(options: EngineServerOptions) {
 				ws.send(JSON.stringify(message))
 			}
 			const connection = isAgent && agents ? {
-				async receive(input: unknown) { send(dispatchAgentRequest(agents, input, options.agentDiscovery ? {
+				async receive(input: unknown) { send(await dispatchAgentRequest(agents, input, options.agentDiscovery ? {
 					workspace: options.agentDiscovery.workspace, host: options.agentDiscovery.host, instanceId, diagnostics: true, ...(options.agentTrustedSession ? { trustedSession: true } : {}),
 				} : undefined, diagnostics?.get)) },
 				close() {},

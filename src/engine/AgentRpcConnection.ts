@@ -7,18 +7,21 @@ const prompt = z.string().trim().min(1).max(4096)
 const request = z.object({
 	type: z.literal("agent_request"),
 	id: z.string().uuid(),
-	action: z.enum(["start", "status", "cancel", "continue", "sessions", "events", "info", "diagnostics"]),
+	action: z.enum(["start", "status", "cancel", "continue", "sessions", "events", "info", "diagnostics", "close_session", "close_completed_sessions"]),
 	prompt: prompt.optional(),
 	jobId: jobId.optional(),
 	sessionId: sessionId.optional(),
 }).strict()
 
 /** Restricted external task protocol; does not expose the owner ProtoBus or approve commands. */
-export function dispatchAgentRequest(tasks: ExternalAgentTasks, value: unknown, info?: { workspace: string; host: "standalone" | "embedded"; instanceId: string; diagnostics?: boolean; trustedSession?: boolean }, getLogs?: (since: number, until: number) => unknown) {
+export async function dispatchAgentRequest(tasks: ExternalAgentTasks, value: unknown, info?: { workspace: string; host: "standalone" | "embedded"; instanceId: string; diagnostics?: boolean; trustedSession?: boolean }, getLogs?: (since: number, until: number) => unknown) {
 	const parsed = request.safeParse(value)
 	if (!parsed.success) return { type: "agent_response", error: "Invalid agent request" }
 	const input = parsed.data
 	const response = { type: "agent_response", id: input.id }
+	// [SKYCODE] Закрытие вкладки может бросить внутреннюю ошибку cleanup — наружу отдаём только фиксированный текст.
+	const CLOSE_ERROR = "External session close failed or unavailable"
+	let closing = false
 	try {
 		let result: unknown
 		switch (input.action) {
@@ -50,10 +53,19 @@ export function dispatchAgentRequest(tasks: ExternalAgentTasks, value: unknown, 
 			case "events":
 				if (input.jobId) result = tasks.getEvents(input.jobId)
 				break
+			case "close_session":
+				closing = true
+				if (!input.sessionId) throw new Error("Session required")
+				result = await tasks.closeSession(input.sessionId)
+				break
+			case "close_completed_sessions":
+				closing = true
+				result = await tasks.closeCompletedSessions()
+				break
 		}
-		if (result === undefined) return { ...response, error: "Task not found" }
+		if (result === undefined) return { ...response, error: closing ? CLOSE_ERROR : "Task not found" }
 		return { ...response, result }
 	} catch (error) {
-		return { ...response, error: error instanceof Error ? error.message : "Agent request failed" }
+		return { ...response, error: closing ? CLOSE_ERROR : error instanceof Error ? error.message : "Agent request failed" }
 	}
 }

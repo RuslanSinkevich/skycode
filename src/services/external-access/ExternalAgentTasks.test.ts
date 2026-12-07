@@ -167,4 +167,89 @@ describe("ExternalAgentTasks", () => {
 		} finally { tasks.dispose() }
 	})
 
+	it("closes a completed session, blocks submits while closing and keeps job history", async () => {
+		let releaseClose = () => {}
+		const closeGate = new Promise<void>((resolve) => { releaseClose = resolve })
+		let closes = 0
+		const tasks = new ExternalAgentTasks(async () => ({
+			sessionId: "owned-session", taskId: "owned-task",
+			snapshot: () => ({ status: "completed", result: "answer" }),
+			cancel: async () => {},
+			canContinue: () => true,
+			continue: async () => undefined,
+			close: async () => { closes++; await closeGate },
+		}), 1000, 5)
+		try {
+			const job = tasks.submit("first")
+			await until(() => !tasks.busy)
+			assert.equal(tasks.listSessions()[0]?.closable, true)
+			// [SKYCODE] Чужую сессию проверяем при idle: под closing-локом любой id даёт /busy/.
+			await assert.rejects(tasks.closeSession("external_00000000-0000-0000-0000-000000000000"), /closeable/)
+			const closing = tasks.closeSession("owned-session")
+			assert.equal(tasks.busy, true)
+			assert.throws(() => tasks.submit("overlap"), /busy/)
+			await assert.rejects(tasks.closeSession("owned-session"), /busy/)
+			releaseClose()
+			assert.deepEqual(await closing, { closed: "owned-session" })
+			assert.equal(closes, 1)
+			assert.equal(tasks.busy, false)
+			assert.deepEqual(tasks.listSessions(), [])
+			assert.equal(tasks.get(job.id)?.result, "answer")
+			assert.ok(tasks.getEvents(job.id)?.some((event) => event.status === "completed"))
+			await assert.rejects(tasks.closeSession("owned-session"), /closeable/)
+			assert.doesNotThrow(() => tasks.submit("after close"))
+			await until(() => !tasks.busy)
+		} finally { releaseClose(); tasks.dispose() }
+	})
+
+	it("closes every closeable session, skips non-continuable ones and retains failed receipts", async () => {
+		const tasks = new ExternalAgentTasks(async (prompt) => ({
+			sessionId: "external_" + prompt, taskId: "task-" + prompt,
+			snapshot: () => ({ status: "completed", result: prompt }),
+			cancel: async () => {},
+			canContinue: () => prompt !== "static",
+			continue: async () => undefined,
+			close: async () => { if (prompt === "boom") throw new Error("local window refused") },
+		}), 1000, 5)
+		try {
+			for (const prompt of ["ok", "boom", "static"]) {
+				tasks.submit(prompt)
+				await until(() => !tasks.busy)
+			}
+			const result = await tasks.closeCompletedSessions()
+			assert.deepEqual(result.closed, ["external_ok"])
+			assert.deepEqual(result.failed, ["external_boom"])
+			assert.deepEqual(result.skipped, ["external_static"])
+			assert.deepEqual(tasks.listSessions().map((session) => session.sessionId).sort(), ["external_boom", "external_static"])
+			assert.equal(tasks.busy, false)
+			assert.doesNotThrow(() => tasks.submit("after bulk"))
+			await until(() => !tasks.busy)
+		} finally { tasks.dispose() }
+	})
+
+	it("refuses a 17th session until one is explicitly closed instead of evicting live receipts", async () => {
+		const tasks = new ExternalAgentTasks(async (prompt) => ({
+			sessionId: "external_" + prompt, taskId: "task-" + prompt,
+			snapshot: () => ({ status: "completed", result: prompt }),
+			cancel: async () => {},
+			canContinue: () => true,
+			continue: async () => undefined,
+			close: async () => {},
+		}), 1000, 5)
+		try {
+			for (let i = 0; i < 16; i++) {
+				tasks.submit("s" + i)
+				await until(() => !tasks.busy)
+			}
+			const owned = tasks.listSessions().map((session) => session.sessionId)
+			assert.equal(owned.length, 16)
+			assert.throws(() => tasks.submit("s16"), /Close completed sessions/)
+			assert.deepEqual(tasks.listSessions().map((session) => session.sessionId), owned)
+			assert.deepEqual(await tasks.closeSession(owned[0]), { closed: owned[0] })
+			assert.doesNotThrow(() => tasks.submit("s16"))
+			await until(() => !tasks.busy)
+			assert.equal(tasks.listSessions().length, 16)
+		} finally { tasks.dispose() }
+	})
+
 })

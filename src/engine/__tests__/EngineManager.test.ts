@@ -39,7 +39,7 @@ describe("Managed standalone Engine (real Node process)", () => {
 				"(async()=>{const client=new Client({name:'manager-test',version:'1.0.0'});",
 				"await client.connect(new StdioClientTransport({command:process.execPath,args:[adapter,'--workspace',workspace],env:process.env}));",
 				"const call=async(name)=>client.callTool({name,arguments:{}});const invoke=async(name)=>{const r=await call(name);assert.ok(!r.isError,JSON.stringify(r));return JSON.parse(r.content[0].text)};",
-				"try{assert.equal((await client.listTools()).tools.length,11);assert.equal((await invoke('get_engine_status')).granted,false);assert.equal((await call('start_engine')).isError,true);",
+				"try{assert.equal((await client.listTools()).tools.length,13);assert.equal((await invoke('get_engine_status')).granted,false);assert.equal((await call('start_engine')).isError,true);",
 				"await m.authorizeManagedWorkspace(workspace);const started=await invoke('start_engine');assert.equal(started.running,true);assert.equal(started.managed,true);assert.equal((await invoke('get_engine_status')).instanceId,started.instanceId);",
 				"assert.deepEqual(await invoke('list_sessions'),[]);assert.match(await m.localUiUrl(workspace),/^http:\\/\\/127\\.0\\.0\\.1:/);",
 				"const stopped=await invoke('stop_engine');assert.equal(stopped.running,false);const restarted=await invoke('start_engine');assert.notEqual(restarted.instanceId,started.instanceId);",
