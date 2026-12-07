@@ -69,4 +69,34 @@ describe("Engine reliability", () => {
 			await fs.rm(dir, { recursive: true, force: true })
 		}
 	})
+	it("finds ripgrep bundled in a VS Code install found through its launcher on PATH", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "skycode-vscode-"))
+		// Isolate the resolver from any real VS Code install on the machine; the fixture is the only source.
+		const envKeys = ["PATH", "LOCALAPPDATA", "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] as const
+		const savedEnv = new Map<string, string | undefined>(envKeys.map((key) => [key, process.env[key]]))
+		try {
+			const name = process.platform === "win32" ? "rg.exe" : "rg"
+			const launcher = process.platform === "win32" ? "code.cmd" : "code"
+			// Non-standard install: <root>/bin on PATH, ripgrep under <root>/resources/app.
+			const binDirectory = path.join(dir, "bin")
+			const modules = path.join(dir, "resources", "app", "node_modules", "@vscode", "ripgrep", "bin")
+			await fs.mkdir(binDirectory, { recursive: true })
+			await fs.mkdir(modules, { recursive: true })
+			await fs.writeFile(path.join(binDirectory, launcher), "", { mode: 0o700 })
+			const bundled = path.join(modules, name)
+			await fs.writeFile(bundled, "", { mode: 0o700 })
+			const extensionDirectory = path.join(dir, "extension")
+			await fs.mkdir(extensionDirectory, { recursive: true })
+			process.env.PATH = binDirectory
+			for (const key of envKeys) if (key !== "PATH") delete process.env[key]
+			// Exact equality proves the fixture was used, not a real install in a default location.
+			assert.equal(await resolveNodeBinary(name, extensionDirectory), bundled)
+		} finally {
+			for (const [key, value] of savedEnv) {
+				if (value === undefined) delete process.env[key]
+				else process.env[key] = value
+			}
+			await fs.rm(dir, { recursive: true, force: true })
+		}
+	})
 })

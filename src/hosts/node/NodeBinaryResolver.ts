@@ -20,11 +20,29 @@ export async function resolveNodeBinary(name: string, extensionDirectory: string
 		if (await valid(candidate)) return candidate
 		throw new Error("Explicit ripgrep binary unavailable")
 	}
+	const pathEntries = (process.env.PATH ?? "")
+		.split(path.delimiter)
+		.map((item) => item.replace(/^"|"$/g, ""))
+		.filter((item) => path.isAbsolute(item))
+	// A VS Code install outside the default locations is still reachable: its bin folder is on PATH and holds the
+	// launcher, while the bundled ripgrep sits in ../resources/app. Candidates are stat-checked, nothing is executed.
+	const launcher = process.platform === "win32" ? "code.cmd" : "code"
+	const discovered: string[] = []
+	for (const entry of new Set(pathEntries)) {
+		if (await valid(path.join(entry, launcher))) {
+			const appRoot = path.resolve(entry, "..", "resources", "app")
+			if (!discovered.includes(appRoot)) discovered.push(appRoot)
+		}
+	}
 	const roots = [
 		extensionDirectory,
+		...discovered,
 		...[
 			process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", "Microsoft VS Code", "resources", "app"),
 			process.env.ProgramFiles && path.join(process.env.ProgramFiles, "Microsoft VS Code", "resources", "app"),
+			process.env.ProgramW6432 && path.join(process.env.ProgramW6432, "Microsoft VS Code", "resources", "app"),
+			process.env["ProgramFiles(x86)"] &&
+				path.join(process.env["ProgramFiles(x86)"], "Microsoft VS Code", "resources", "app"),
 			process.platform === "darwin" && "/Applications/Visual Studio Code.app/Contents/Resources/app",
 			process.platform === "linux" && "/usr/share/code/resources/app",
 			process.platform === "linux" && "/opt/visual-studio-code/resources/app",
@@ -32,11 +50,7 @@ export async function resolveNodeBinary(name: string, extensionDirectory: string
 	]
 	const candidates = [
 		path.join(extensionDirectory, "vendor", "ripgrep", process.platform + "-" + process.arch, executable),
-		...(process.env.PATH ?? "")
-			.split(path.delimiter)
-			.map((item) => item.replace(/^"|"$/g, ""))
-			.filter((item) => path.isAbsolute(item))
-			.map((item) => path.join(item, executable)),
+		...pathEntries.map((item) => path.join(item, executable)),
 	]
 	for (const root of roots) {
 		for (const modules of ["node_modules", "node_modules.asar.unpacked"]) {
