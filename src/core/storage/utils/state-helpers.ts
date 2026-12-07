@@ -11,13 +11,34 @@ import {
 	SecretKeys,
 	Secrets,
 } from "@shared/storage/state-keys"
-import { ExtensionContext } from "vscode"
-import { Controller } from "@/core/controller"
 import { SkycodeRulesToggles } from "@/shared/skycode-rules"
 import { Logger } from "@/shared/services/Logger"
 import { readTaskHistoryFromState } from "../disk"
 
-export async function readSecretsFromDisk(context: ExtensionContext): Promise<Secrets> {
+interface StateStore {
+	get<T>(key: string): T | undefined
+	/** Passing undefined removes the key. */
+	update(key: string, value: unknown): PromiseLike<void>
+}
+
+export interface StateStorageContext {
+	readonly globalState: StateStore
+	readonly workspaceState: StateStore
+	readonly secrets: {
+		get(key: string): PromiseLike<string | undefined>
+		store(key: string, value: string): PromiseLike<void>
+		delete(key: string): PromiseLike<void>
+	}
+}
+
+interface StateResetTarget {
+	readonly context: StateStorageContext
+	readonly stateManager: {
+		reInitialize(): PromiseLike<void>
+	}
+}
+
+export async function readSecretsFromDisk(context: StateStorageContext): Promise<Secrets> {
 	const secrets = await Promise.all(SecretKeys.map((key) => context.secrets.get(key)))
 
 	return SecretKeys.reduce((acc, key, index) => {
@@ -26,7 +47,7 @@ export async function readSecretsFromDisk(context: ExtensionContext): Promise<Se
 	}, {} as Secrets)
 }
 
-export async function readWorkspaceStateFromDisk(context: ExtensionContext): Promise<LocalState> {
+export async function readWorkspaceStateFromDisk(context: StateStorageContext): Promise<LocalState> {
 	const states = LocalStateKeys.map((key) => context.workspaceState.get<SkycodeRulesToggles | undefined>(key))
 
 	return LocalStateKeys.reduce((acc, key, index) => {
@@ -35,7 +56,7 @@ export async function readWorkspaceStateFromDisk(context: ExtensionContext): Pro
 	}, {} as LocalState)
 }
 
-export async function readGlobalStateFromDisk(context: ExtensionContext): Promise<GlobalStateAndSettings> {
+export async function readGlobalStateFromDisk(context: StateStorageContext): Promise<GlobalStateAndSettings> {
 	try {
 		// Batch read all state values in a single optimized pass
 		const stateValues = new Map<string, any>()
@@ -119,19 +140,19 @@ async function handleAsyncProperties(result: any): Promise<void> {
 	result.taskHistory = await readTaskHistoryFromState()
 }
 
-export async function resetWorkspaceState(controller: Controller) {
-	await Promise.all(LocalStateKeys.map((key) => controller.context.workspaceState.update(key, undefined)))
+export async function resetWorkspaceState(target: StateResetTarget) {
+	await Promise.all(LocalStateKeys.map((key) => target.context.workspaceState.update(key, undefined)))
 
-	await controller.stateManager.reInitialize()
+	await target.stateManager.reInitialize()
 }
 
-export async function resetGlobalState(controller: Controller) {
+export async function resetGlobalState(target: StateResetTarget) {
 	// TODO: Reset all workspace states?
-	const context = controller.context
+	const context = target.context
 
 	await Promise.all(GlobalStateAndSettingKeys.map((key) => context.globalState.update(key, undefined)))
 
 	await Promise.all(SecretKeys.map((key) => context.secrets.delete(key)))
 
-	await controller.stateManager.reInitialize()
+	await target.stateManager.reInitialize()
 }

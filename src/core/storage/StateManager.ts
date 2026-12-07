@@ -14,7 +14,6 @@ import {
 	Settings,
 } from "@shared/storage/state-keys"
 import chokidar, { FSWatcher } from "chokidar"
-import type { ExtensionContext } from "vscode"
 import { Logger } from "@/shared/services/Logger"
 import {
 	getTaskHistoryStateFilePath,
@@ -22,7 +21,12 @@ import {
 	writeTaskHistoryToState,
 } from "./disk"
 import { STATE_MANAGER_NOT_INITIALIZED } from "./error-messages"
-import { readGlobalStateFromDisk, readSecretsFromDisk, readWorkspaceStateFromDisk } from "./utils/state-helpers"
+import {
+	readGlobalStateFromDisk,
+	readSecretsFromDisk,
+	readWorkspaceStateFromDisk,
+	type StateStorageContext,
+} from "./utils/state-helpers"
 export interface PersistenceErrorEvent {
 	error: Error
 }
@@ -51,7 +55,7 @@ export class StateManager {
 	private globalStateCache: GlobalStateAndSettings = {} as GlobalStateAndSettings
 	private secretsCache: Secrets = {} as Secrets
 	private workspaceStateCache: LocalState = {} as LocalState
-	private context: ExtensionContext
+	private context: StateStorageContext
 	private isInitialized = false
 
 	// In-memory model info cache (not persisted to disk)
@@ -69,6 +73,9 @@ export class StateManager {
 	private pendingSecrets = new Set<SecretKey>()
 	private pendingWorkspaceState = new Set<LocalStateKey>()
 	private persistenceTimeout: NodeJS.Timeout | null = null
+	private persistenceTail: Promise<void> = Promise.resolve()
+	private historyWriteInFlight = false
+	private historyRevision = 0
 	private readonly PERSISTENCE_DELAY_MS = 500
 	private taskHistoryWatcher: FSWatcher | null = null
 
@@ -78,14 +85,14 @@ export class StateManager {
 	// Callback to sync external state changes with the UI client
 	onSyncExternalChange?: () => void | Promise<void>
 
-	private constructor(context: ExtensionContext) {
+	private constructor(context: StateStorageContext) {
 		this.context = context
 	}
 
 	/**
 	 * Initialize the cache by loading data from disk
 	 */
-	public static async initialize(context: ExtensionContext): Promise<StateManager> {
+	public static async initialize(context: StateStorageContext): Promise<StateManager> {
 		if (!StateManager.instance) {
 			StateManager.instance = new StateManager(context)
 		}
@@ -113,6 +120,18 @@ export class StateManager {
 		} catch (error) {
 			Logger.error("[StateManager] Failed to initialize:", error)
 			throw error
+		}
+	}
+
+	public static async shutdown(): Promise<void> {
+		const instance = StateManager.instance
+		if (!instance) return
+		try { await instance.flushPendingState() }
+		finally {
+			await instance.taskHistoryWatcher?.close()
+			instance.taskHistoryWatcher = null
+			instance.dispose()
+			StateManager.instance = null
 		}
 	}
 
@@ -151,6 +170,7 @@ export class StateManager {
 
 		// Add to pending persistence set and schedule debounced write
 		this.pendingGlobalState.add(key)
+		if (key === "taskHistory") this.historyRevision++
 		this.scheduleDebouncedPersistence()
 	}
 
@@ -169,6 +189,7 @@ export class StateManager {
 		// Then track the keys for persistence
 		Object.keys(updates).forEach((key) => {
 			this.pendingGlobalState.add(key as GlobalStateAndSettingsKey)
+			if (key === "taskHistory") this.historyRevision++
 		})
 
 		// Schedule debounced persistence
@@ -301,7 +322,10 @@ export class StateManager {
 					if (!this.isInitialized) {
 						return
 					}
+					if (this.historyWriteInFlight || this.pendingGlobalState.has("taskHistory")) return
+					const revision = this.historyRevision
 					const onDisk = await readTaskHistoryFromState()
+					if (revision !== this.historyRevision || this.historyWriteInFlight || this.pendingGlobalState.has("taskHistory")) return
 					const cached = this.globalStateCache["taskHistory"]
 					if (JSON.stringify(onDisk) !== JSON.stringify(cached)) {
 						this.globalStateCache["taskHistory"] = onDisk
@@ -316,6 +340,7 @@ export class StateManager {
 				.on("add", () => syncTaskHistoryFromDisk())
 				.on("change", () => syncTaskHistoryFromDisk())
 				.on("unlink", async () => {
+					if (this.historyWriteInFlight || this.pendingGlobalState.has("taskHistory")) return
 					this.globalStateCache["taskHistory"] = []
 					await this.onSyncExternalChange?.()
 				})
@@ -459,27 +484,29 @@ export class StateManager {
 	 * Private method to persist all pending state changes
 	 * Returns early if nothing is pending
 	 */
-	private async persistPendingState(): Promise<void> {
-		// Early return if nothing to persist
-		if (
-			this.pendingGlobalState.size === 0 &&
-			this.pendingSecrets.size === 0 &&
-			this.pendingWorkspaceState.size === 0
-		) {
-			return
-		}
-
-		// Execute all persistence operations in parallel
-		await Promise.all([
-			this.persistGlobalStateBatch(this.pendingGlobalState),
-			this.persistSecretsBatch(this.pendingSecrets),
-			this.persistWorkspaceStateBatch(this.pendingWorkspaceState),
-		])
-
-		// Clear pending sets after successful persistence
-		this.pendingGlobalState.clear()
-		this.pendingSecrets.clear()
-		this.pendingWorkspaceState.clear()
+	private persistPendingState(): Promise<void> {
+		const task = this.persistenceTail.catch(() => {}).then(async () => {
+			// Swap pending sets before awaiting. New writes, including the same key,
+			// belong to the next batch and must never be cleared by this one.
+			const global = this.pendingGlobalState
+			const protectedKeys = this.pendingSecrets
+			const workspace = this.pendingWorkspaceState
+			this.pendingGlobalState = new Set()
+			this.pendingSecrets = new Set()
+			this.pendingWorkspaceState = new Set()
+			const results = await Promise.allSettled([
+				this.persistGlobalStateBatch(global),
+				this.persistSecretsBatch(protectedKeys),
+				this.persistWorkspaceStateBatch(workspace),
+			])
+			if (results[0].status === "rejected") for (const key of global) this.pendingGlobalState.add(key)
+			if (results[1].status === "rejected") for (const key of protectedKeys) this.pendingSecrets.add(key)
+			if (results[2].status === "rejected") for (const key of workspace) this.pendingWorkspaceState.add(key)
+			const failed = results.find(result => result.status === "rejected")
+			if (failed?.status === "rejected") throw failed.reason
+		})
+		this.persistenceTail = task
+		return task
 	}
 
 	/**
@@ -494,7 +521,9 @@ export class StateManager {
 		}
 
 		// Execute persistence immediately
-		await this.persistPendingState()
+		do {
+			await this.persistPendingState()
+		} while (this.pendingGlobalState.size || this.pendingSecrets.size || this.pendingWorkspaceState.size)
 	}
 
 	/**
@@ -508,12 +537,11 @@ export class StateManager {
 
 		// Schedule a new timeout to persist pending changes
 		this.persistenceTimeout = setTimeout(async () => {
+			this.persistenceTimeout = null
 			try {
 				await this.persistPendingState()
-				this.persistenceTimeout = null
 			} catch (error) {
 				Logger.error("[StateManager] Failed to persist pending changes:", error)
-				this.persistenceTimeout = null
 
 				// Call persistence error callback for error recovery
 				this.onPersistenceError?.({ error: error })
@@ -526,11 +554,12 @@ export class StateManager {
 	 */
 	private async persistGlobalStateBatch(keys: Set<GlobalStateAndSettingsKey>): Promise<void> {
 		try {
-			await Promise.all(
+			await settleWrites(
 				Array.from(keys).map((key) => {
 					if (key === "taskHistory") {
 						// Route task history persistence to file, not VS Code globalState
-						return writeTaskHistoryToState(this.globalStateCache[key])
+						this.historyWriteInFlight = true
+						return writeTaskHistoryToState(this.globalStateCache[key]).finally(() => { this.historyWriteInFlight = false })
 					}
 					return this.context.globalState.update(key, this.globalStateCache[key])
 				}),
@@ -546,7 +575,7 @@ export class StateManager {
 	 */
 	private async persistSecretsBatch(keys: Set<SecretKey>): Promise<void> {
 		try {
-			await Promise.all(
+			await settleWrites(
 				Array.from(keys).map((key) => {
 					const value = this.secretsCache[key]
 					if (value) {
@@ -567,7 +596,7 @@ export class StateManager {
 	 */
 	private async persistWorkspaceStateBatch(keys: Set<LocalStateKey>): Promise<void> {
 		try {
-			await Promise.all(
+			await settleWrites(
 				Array.from(keys).map((key) => {
 					const value = this.workspaceStateCache[key]
 					return this.context.workspaceState.update(key, value)
@@ -608,4 +637,11 @@ export class StateManager {
 
 		return { ...secrets, ...settings } satisfies ApiConfiguration
 	}
+}
+
+/** Wait for every started write before allowing a retry or another batch. */
+async function settleWrites(writes: PromiseLike<unknown>[]): Promise<void> {
+	const results = await Promise.allSettled(writes)
+	const failed = results.find(result => result.status === "rejected")
+	if (failed?.status === "rejected") throw failed.reason
 }

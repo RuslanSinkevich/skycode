@@ -12,29 +12,7 @@ import { ExtensionRegistryInfo } from "@/registry"
 import { Logger } from "@/shared/services/Logger"
 import { reconstructTaskHistory } from "../commands/reconstructTaskHistory"
 import { StateManager } from "./StateManager"
-
-/**
- * Atomically write data to a file using temp file + rename pattern.
- * This prevents readers from seeing partial/incomplete data by writing to a temporary
- * file first, then renaming it to the target location. The rename operation is atomic
- * in most cases on modern systems, though behavior may vary across platforms and filesystems.
- *
- * @param filePath - The target file path
- * @param data - The data to write
- */
-async function atomicWriteFile(filePath: string, data: string): Promise<void> {
-	const tmpPath = `${filePath}.tmp.${Date.now()}.${Math.random().toString(36).substring(7)}.json`
-	try {
-		// Write to temporary file first
-		await fs.writeFile(tmpPath, data, "utf8")
-		// Rename temp file to target (atomic in most cases)
-		await fs.rename(tmpPath, filePath)
-	} catch (error) {
-		// Clean up temp file if it exists
-		fs.unlink(tmpPath).catch(() => {})
-		throw error
-	}
-}
+import { atomicWriteFile } from "./atomic-write"
 
 /** Возраст, после которого недописанный временный файл считается брошенным. */
 const ORPHANED_TEMP_MAX_AGE_MS = 60 * 60 * 1000
@@ -141,7 +119,7 @@ export async function getDocumentsPath(): Promise<string> {
 				"-NoProfile", // Ignore user's PowerShell profile(s)
 				"-Command",
 				"[System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::MyDocuments)",
-			])
+			], { windowsHide: true })
 			const trimmedPath = docsPath.trim()
 			if (trimmedPath) {
 				return trimmedPath

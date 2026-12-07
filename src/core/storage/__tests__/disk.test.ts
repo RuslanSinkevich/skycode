@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it } from "mocha"
 import "should"
 import { HistoryItem } from "@shared/HistoryItem"
+import { SecretKeys } from "@shared/storage/state-keys"
 import * as fsUtils from "@utils/fs"
 import fs from "fs/promises"
 import os from "os"
@@ -16,6 +17,12 @@ import {
 	writeTaskHistoryToState,
 } from "../disk"
 import { StateManager } from "../StateManager"
+import {
+	readGlobalStateFromDisk,
+	readSecretsFromDisk,
+	resetGlobalState,
+	type StateStorageContext,
+} from "../utils/state-helpers"
 
 describe("disk - hooks functionality", () => {
 	let sandbox: sinon.SinonSandbox
@@ -257,6 +264,52 @@ describe("disk - atomic writes", () => {
 
 	afterEach(async () => {
 		sandbox.restore()
+	})
+
+	it("should read and reset state from an in-memory storage context", async () => {
+		const createStateStore = (values = new Map<string, unknown>()): StateStorageContext["globalState"] => {
+			return {
+				get: <T>(key: string) => values.get(key) as T | undefined,
+				async update(key, value) {
+					if (value === undefined) {
+						values.delete(key)
+					} else {
+						values.set(key, value)
+					}
+				},
+			}
+		}
+		const globalValues = new Map<string, unknown>()
+		const secrets = new Map<string, string>()
+		const context: StateStorageContext = {
+			globalState: createStateStore(globalValues),
+			workspaceState: createStateStore(),
+			secrets: {
+				get: async (key) => secrets.get(key),
+				async store(key, value) {
+					secrets.set(key, value)
+				},
+				async delete(key) {
+					secrets.delete(key)
+				},
+			},
+		}
+		const settingKey = "planActSeparateModelsSetting"
+		const secretKey = SecretKeys[0]!
+		globalValues.set(settingKey, true)
+		secrets.set(secretKey, "test-secret")
+
+		const storedState = await readGlobalStateFromDisk(context)
+		const storedSecrets = await readSecretsFromDisk(context)
+		storedState.should.have.property(settingKey, true)
+		storedSecrets.should.have.property(secretKey, "test-secret")
+
+		const reInitialize = sandbox.stub().resolves()
+		await resetGlobalState({ context, stateManager: { reInitialize } })
+
+		globalValues.has(settingKey).should.be.false()
+		secrets.has(secretKey).should.be.false()
+		reInitialize.calledOnce.should.be.true()
 	})
 
 	describe("writeTaskHistoryToState and readTaskHistoryFromState", () => {

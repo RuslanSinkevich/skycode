@@ -108,6 +108,9 @@ export class MessageStateHandler {
 						(message) => !(message.ask === "resume_task" || message.ask === "resume_completed_task"),
 					)
 				]
+			// A retry may temporarily truncate all messages (or leave only resume markers).
+			// Persist the UI array, but keep the existing history entry until a real message exists.
+			if (!taskMessage || !lastRelevantMessage) return
 			const lastModelInfo = [...this.apiConversationHistory].reverse().find((msg) => msg.modelInfo !== undefined)
 			const taskDirSize = await this.getTaskDirSize()
 			const cwd = this.cwd ?? await getCwd(getDesktopDir())
