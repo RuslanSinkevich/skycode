@@ -12,6 +12,28 @@ async function until(predicate: () => boolean): Promise<void> {
 }
 
 describe("ExternalAgentTasks", () => {
+	it("retains a copy of authorized last-request usage without leaking it in non-diagnostic mode", async () => {
+		const contextUsage = { source: "last-reported-request" as const, requestTimestamp: 10, tokensUsed: 5000,
+			contextWindow: 128000, autoCompactThresholdTokens: 96000 }
+		const launch = async () => ({
+			sessionId: "owned-session", taskId: "owned-task",
+			snapshot: (): AgentSnapshot => ({ status: "completed", result: "done", contextUsage }),
+			cancel: async () => {},
+		})
+		for (const enabled of [true, false]) {
+			const tasks = new ExternalAgentTasks(launch, 1000, 5, false, 5000, enabled)
+			try {
+				const job = tasks.submit("test")
+				await until(() => !tasks.busy)
+				const usage = tasks.get(job.id)?.contextUsage
+				assert.deepEqual(usage, enabled ? contextUsage : undefined)
+				if (usage) {
+					usage.tokensUsed = 1
+					assert.equal(tasks.get(job.id)?.contextUsage?.tokensUsed, 5000)
+				}
+			} finally { tasks.dispose() }
+		}
+	})
 	it("waits for local approval and returns only the first terminal result", async () => {
 		let approve = () => {}
 		const consent = new Promise<void>((resolve) => { approve = resolve })

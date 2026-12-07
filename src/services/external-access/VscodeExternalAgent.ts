@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto"
+import { getContextUsageLimits } from "../../core/context/context-management/context-window-utils"
 import type { Controller } from "../../core/controller"
 import type { Task } from "../../core/task"
-import { diagnosticMessages } from "../../engine/EngineDiagnostics"
+import { diagnosticMessages, lastReportedContextUsage } from "../../engine/EngineDiagnostics"
 import { Logger } from "../../shared/services/Logger"
 import { deriveExternalAgentStatus } from "./agentStatus"
 import type { AgentApproval, ExternalAgentHandle, ExternalAgentLauncher } from "./ExternalAgentTasks"
@@ -113,7 +114,14 @@ export function createVscodeExternalAgent(
 						if (state.status === "completed" && last?.type === "ask" && last.ask === "completion_result" && !last.partial) {
 							receipt = last.ts
 						}
-						return { ...state, progress: last ? { timestamp: last.ts, kind: last.type === "ask" ? last.ask ?? "ask" : last.say ?? "say" } : undefined }
+						let contextUsage: ReturnType<typeof lastReportedContextUsage>
+						if (sharesDiagnostics && workspaceMatches() && owned()) {
+							try {
+								contextUsage = lastReportedContextUsage(all, getContextUsageLimits(ownedTask.api,
+									controller.stateManager.getGlobalSettingsKey("autoCondenseThreshold")))
+							} catch { /* Observation must not interrupt the owned task. */ }
+						}
+						return { ...state, contextUsage, progress: last ? { timestamp: last.ts, kind: last.type === "ask" ? last.ask ?? "ask" : last.say ?? "say" } : undefined }
 					},
 					diagnostics: () => {
 						if (!sharesDiagnostics || !workspaceMatches() || !owned()) return []

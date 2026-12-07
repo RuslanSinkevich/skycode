@@ -1,5 +1,5 @@
 import { Logger } from "@/shared/services/Logger"
-import type { AgentDiagnosticMessage } from "@/services/external-access/ExternalAgentTasks"
+import type { AgentContextUsage, AgentDiagnosticMessage } from "@/services/external-access/ExternalAgentTasks"
 
 const MAX_MESSAGES = 32
 const MAX_LOGS = 128
@@ -44,6 +44,32 @@ export function diagnosticMessages(messages: readonly { ts: number; type: string
 		}
 	}
 	return result.slice(-MAX_MESSAGES)
+}
+
+/** Last reported request usage, not a live token estimate for the next prompt. */
+export function lastReportedContextUsage(
+	messages: readonly { ts: number; type: string; say?: string; text?: string; partial?: boolean }[],
+	limits: { contextWindow: number; autoCompactThresholdTokens: number },
+): AgentContextUsage | undefined {
+	const { contextWindow, autoCompactThresholdTokens } = limits
+	if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0 ||
+		!Number.isSafeInteger(autoCompactThresholdTokens) || autoCompactThresholdTokens <= 0 ||
+		autoCompactThresholdTokens > contextWindow) return undefined
+	for (let i = messages.length - 1; i >= Math.max(0, messages.length - 256); i--) {
+		const m = messages[i]
+		if (m.type !== "say" || m.say !== "api_req_started" || m.partial || !m.text ||
+			!Number.isSafeInteger(m.ts) || m.ts < 0) continue
+		try {
+			const info = JSON.parse(m.text)
+			if (!info || info.cancelReason !== undefined || info.streamingFailedMessage !== undefined) continue
+			const counts = [info.tokensIn, info.tokensOut, info.cacheWrites, info.cacheReads]
+			if (counts.some(n => !Number.isSafeInteger(n) || n < 0)) continue
+			const tokensUsed = counts.reduce((sum, n) => sum + n, 0)
+			if (!Number.isSafeInteger(tokensUsed) || tokensUsed <= 0) continue
+			return { source: "last-reported-request", requestTimestamp: m.ts, tokensUsed, contextWindow, autoCompactThresholdTokens }
+		} catch { /* Missing or malformed usage is not zero usage. */ }
+	}
+	return undefined
 }
 
 export function captureEngineDiagnostics() {

@@ -1,8 +1,22 @@
 import assert from "node:assert/strict"
 import { describe, it } from "mocha"
-import { classifyDiagnostic, diagnosticMessages, sanitizeDiagnosticText } from "../EngineDiagnostics"
+import { classifyDiagnostic, diagnosticMessages, lastReportedContextUsage, sanitizeDiagnosticText } from "../EngineDiagnostics"
 
 describe("Engine diagnostics", () => {
+	it("reports numeric last-request usage, not the next request or raw prompt", () => {
+		const limits = { contextWindow: 128000, autoCompactThresholdTokens: 96000 }
+		const msg = (ts: number, info: object) => ({ ts, type: "say", say: "api_req_started", text: JSON.stringify(info) })
+		const valid = msg(10, { tokensIn: 5000, tokensOut: 200, cacheWrites: 100, cacheReads: 50, request: "private prompt" })
+		const messages = [valid, msg(11, { tokensIn: 3000 }), msg(12, { tokensIn: 1, tokensOut: 0, cacheWrites: 0, cacheReads: 0, cancelReason: "cancelled" }),
+			msg(13, { tokensIn: -1, tokensOut: 0, cacheWrites: 0, cacheReads: 0 })]
+		assert.deepEqual(lastReportedContextUsage(messages, limits), {
+			source: "last-reported-request", requestTimestamp: 10, tokensUsed: 5350, ...limits,
+		})
+		assert.equal(lastReportedContextUsage(messages.slice(1), limits), undefined)
+		assert.equal(lastReportedContextUsage([valid], { ...limits, contextWindow: 0 }), undefined)
+		assert.equal(lastReportedContextUsage([{ ...valid, partial: true }], limits), undefined)
+		assert.equal(lastReportedContextUsage([{ ...valid, text: "invalid JSON" }], limits), undefined)
+	})
 	it("classifies provider errors without returning raw input", () => {
 		assert.equal(classifyDiagnostic("401 unauthorized example"), "Provider authentication failed or missing credentials")
 		assert.equal(classifyDiagnostic("EPERM rename C:/private/state.json"), "Filesystem rename denied or busy (atomic write)")

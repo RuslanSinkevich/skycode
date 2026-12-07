@@ -2,6 +2,13 @@ import { randomUUID } from "node:crypto"
 import { setTimeout as delay } from "node:timers/promises"
 
 export type AgentStatus = "running" | "queued" | "awaiting_user" | "completed" | "stopped" | "failed"
+export interface AgentContextUsage {
+	source: "last-reported-request"
+	requestTimestamp: number
+	tokensUsed: number
+	contextWindow: number
+	autoCompactThresholdTokens: number
+}
 export interface AgentSnapshot {
 	status: AgentStatus
 	awaiting?: string
@@ -9,6 +16,7 @@ export interface AgentSnapshot {
 	resultTruncated?: boolean
 	error?: string
 	progress?: { kind: string; timestamp: number }
+	contextUsage?: AgentContextUsage
 }
 export interface AgentApproval {
 	id: string
@@ -37,6 +45,7 @@ export interface ExternalAgentHandle {
 export type ExternalAgentLauncher = (prompt: string, signal: AbortSignal) => Promise<ExternalAgentHandle | undefined>
 export type AgentJobStatus = AgentStatus | "awaiting_launch_approval" | "rejected" | "cancelling" | "cancelled" | "timed_out"
 export interface ExternalAgentJob {
+	contextUsage?: AgentContextUsage
 	id: string
 	status: AgentJobStatus
 	approval?: AgentApproval
@@ -190,7 +199,7 @@ export class ExternalAgentTasks {
 		const job = this.jobs.get(id)
 		const active = this.active
 		const approval = !this.closed && active?.job.id === id && !active.controller.signal.aborted ? active.handle?.getApproval?.() : undefined
-		return job && { ...job, approval }
+		return job && { ...job, approval, contextUsage: job.contextUsage && { ...job.contextUsage } }
 	}
 
 	decideApproval(jobId: string, approvalId: string, decision: "approve" | "reject"): boolean {
@@ -239,6 +248,7 @@ export class ExternalAgentTasks {
 				if (this.captureDiagnostics && handle.diagnostics) {
 					try { this.diagnosticMessages.set(job.id, handle.diagnostics().slice(-32)) } catch { /* Observation is best effort. */ }
 				}
+				if (this.captureDiagnostics) job.contextUsage = snapshot.contextUsage && { ...snapshot.contextUsage }
 				job.status = snapshot.status
 				job.awaiting = snapshot.awaiting
 				job.error = snapshot.error
