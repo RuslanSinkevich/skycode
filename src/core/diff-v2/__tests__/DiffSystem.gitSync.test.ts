@@ -4,6 +4,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import { DiffSystem } from '../DiffSystem'
+import { VscodeDiffHost } from '@/hosts/vscode/VscodeDiffHost'
 import { _addDocument, _clearDocuments, _getDocumentContent } from '@/test/vscode-mock'
 import { InMemoryMemento } from '@/test/test-helpers'
 
@@ -71,7 +72,7 @@ describe('DiffSystem — git reconciliation', () => {
 		fileA = path.join(repoRoot, 'a.ts')
 		fileB = path.join(repoRoot, 'b.ts')
 		memento = new InMemoryMemento()
-		system = new DiffSystem(makeContext(memento))
+		system = new DiffSystem(makeContext(memento), new VscodeDiffHost())
 		await system.initialize(true)
 		system.setCurrentTaskId('task-1')
 	})
@@ -150,7 +151,7 @@ describe('DiffSystem — git reconciliation', () => {
 		system.dispose() // flushes the hash map into workspaceState
 
 		// Same workspace state, fresh instance — as after a window reload
-		system = new DiffSystem(makeContext(memento))
+		system = new DiffSystem(makeContext(memento), new VscodeDiffHost())
 		await system.initialize(false)
 		system.getPendingCount().should.equal(1)
 
@@ -167,7 +168,7 @@ describe('DiffSystem — git reconciliation', () => {
 		// Simulate state written before hashes were persisted
 		await memento.update('skycode.diffV2.writtenHashes', {})
 
-		system = new DiffSystem(makeContext(memento))
+		system = new DiffSystem(makeContext(memento), new VscodeDiffHost())
 		await system.initialize(false)
 
 		await moveHead('aaaaaaa1', 'bbbbbbb2', [fileA])

@@ -2,13 +2,13 @@ import { synchronizeRuleToggles } from "@core/context/instructions/user-instruct
 import { ensureWorkflowsDirectoryExists, GlobalFileNames } from "@core/storage/disk"
 import { SkycodeRulesToggles } from "@shared/skycode-rules"
 import path from "path"
-import { Controller } from "@/core/controller"
+import type { RuleStateHost } from "./rule-helpers"
 
 /**
  * Refresh the workflow toggles
  */
 export async function refreshWorkflowToggles(
-	controller: Controller,
+	controller: RuleStateHost,
 	workingDirectory: string,
 ): Promise<{
 	globalWorkflowToggles: SkycodeRulesToggles

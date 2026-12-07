@@ -1,5 +1,6 @@
 import { describe, it, beforeEach } from 'mocha'
 import 'should'
+import { vscodeTaskEditorHost } from '@/hosts/vscode/VscodeTaskEditorHost'
 import { HunkReverter } from '../HunkReverter'
 import { HunkApplier } from '../HunkApplier'
 import { PositionTracker } from '../PositionTracker'
@@ -31,8 +32,8 @@ describe('HunkReverter', () => {
     await snapshotStorage.initialize()
     positionTracker = new PositionTracker(store)
     editGuard = new SystemEditGuard()
-    applier = new HunkApplier(store, snapshotStorage, positionTracker, editGuard)
-    reverter = new HunkReverter(store, snapshotStorage, positionTracker, editGuard)
+    applier = new HunkApplier(store, snapshotStorage, positionTracker, editGuard, vscodeTaskEditorHost)
+    reverter = new HunkReverter(store, snapshotStorage, positionTracker, editGuard, vscodeTaskEditorHost)
 
     rgId = store.createResponseGroup(Date.now(), 'test')
     _clearDocuments()

@@ -7,7 +7,8 @@
  * Internal architecture: DiffStore → Engine (HunkApplier/Reverter/PositionTracker) → UI (HunkDecorations — стандартные декорации)
  */
 
-import * as vscode from 'vscode';
+import { createNodeDiffHost, type DiffContext, type DiffDisposable, type DiffDocumentChange, type DiffGitRepository, type DiffHost } from './DiffHost';
+import { getHostConfiguration } from '@/hosts/host-settings';
 import * as path from 'path';
 import { t } from '../../i18n/backend-i18n';
 import { Logger } from "@/shared/services/Logger"
@@ -24,17 +25,13 @@ import { PositionTracker } from './engine/PositionTracker';
 import { HunkApplier } from './engine/HunkApplier';
 import { HunkReverter } from './engine/HunkReverter';
 
-// UI
-import { HunkDecorations } from './ui/HunkDecorations';
-import { KeyboardNavigation } from './ui/KeyboardNavigation';
-
 // Bridge to webview (PendingChangesBar)
 import { getPendingChangesStorage } from './storage/PendingChangesStorage';
 
 // Syntax validation
 import { syntaxValidator, type ChangeValidationResult } from '@/services/tree-sitter/SyntaxValidator';
 
-export class DiffSystem implements vscode.Disposable {
+export class DiffSystem implements DiffDisposable {
   // Storage
   private readonly store: DiffStore;
   private readonly snapshotStorage: FileSnapshotStorage;
@@ -45,20 +42,16 @@ export class DiffSystem implements vscode.Disposable {
   private readonly hunkApplier: HunkApplier;
   private readonly hunkReverter: HunkReverter;
 
-  // UI
-  private readonly renderer: HunkDecorations;
-  private readonly keyboardNav: KeyboardNavigation;
-
   // State
   private initialized = false;
-  private disposables: vscode.Disposable[] = [];
+  private disposables: DiffDisposable[] = [];
   /** [SKYCODE] Текущая ResponseGroup по задачам (ключ — taskId, "" — правки без задачи). Задач параллельно может быть несколько (вкладки). */
   private readonly currentResponseGroups = new Map<string, string>();
   private currentTaskId: string | null = null;
-  private readonly context: vscode.ExtensionContext;
+  private readonly context: DiffContext;
 
   // External change detection
-  private fileWatchers = new Map<string, vscode.FileSystemWatcher>();
+  private fileWatchers = new Map<string, DiffDisposable>();
   private externalChangeDebounce = new Map<string, NodeJS.Timeout>();
   private pollTimer: NodeJS.Timeout | null = null;
   /** Hash of file content after our last write — used to distinguish our writes from external edits */
@@ -86,7 +79,7 @@ export class DiffSystem implements vscode.Disposable {
   private static readonly MAX_OVERLAP_CYCLES = 5;
 
 
-  constructor(context: vscode.ExtensionContext) {
+  constructor(context: DiffContext, private readonly host: DiffHost = createNodeDiffHost()) {
     this.context = context;
     // Storage
     this.store = new DiffStore(context.workspaceState);
@@ -100,17 +93,16 @@ export class DiffSystem implements vscode.Disposable {
       this.snapshotStorage,
       this.positionTracker,
       this.editGuard,
+      host.editor,
     );
     this.hunkReverter = new HunkReverter(
       this.store,
       this.snapshotStorage,
       this.positionTracker,
       this.editGuard,
+      host.editor,
     );
 
-    // UI
-    this.renderer = new HunkDecorations();
-    this.keyboardNav = new KeyboardNavigation(this.store);
   }
 
   // ==================== Lifecycle ====================
@@ -133,58 +125,20 @@ export class DiffSystem implements vscode.Disposable {
     // (active RGs with no pending hunks = stale leftovers that pollute rollback queries)
     this.store.cleanupOrphanedResponseGroups();
 
-    // Wire reactive UI to store
-    this.renderer.initialize(this.store);
-
-    // Bridge: sync DiffStore → PendingChangesStorage → webview
     this.syncStoreToWebview();
-
-    // Register Accept/Reject commands
-    this.registerCommands();
-
-    // Register keyboard navigation
-    this.keyboardNav.registerCommands();
-
-    // Listen for manual edits: update existing hunks when user edits inside them
-    this.disposables.push(
-      vscode.workspace.onDidChangeTextDocument(async (e) => {
-        if (this.editGuard.isSystemEdit()) { return; }
-
-        const editor = vscode.window.activeTextEditor;
-        if (!editor || editor.document !== e.document) { return; }
-
-        const fsPath = editor.document.uri.fsPath;
-        if (!this.store.hasPendingChangesForFile(fsPath)) { return; }
-
-        await this.handleManualEdit(fsPath, e.contentChanges);
-      }),
-    );
-
-    // Восстанавливаем подсветку непринятых изменений в открытых редакторах при запуске
-    if (!clearOnStartup) {
-      const editors = vscode.window.visibleTextEditors;
-      for (const editor of editors) {
-        const hunks = this.store.getPendingHunksByFile(editor.document.uri.fsPath);
-        for (const hunk of hunks) {
-          await this.renderer.createZonesForHunk(editor, hunk);
-        }
-      }
-    }
-
-    // Восстанавливаем подсветку, когда вкладка редактора снова видна (переключение, повторное открытие)
-    this.disposables.push(
-      vscode.window.onDidChangeVisibleTextEditors(async (editors) => {
-        for (const editor of editors) {
-          const fsPath = editor.document.uri.fsPath;
-          const hunks = this.store.getPendingHunksByFile(fsPath);
-          for (const hunk of hunks) {
-            if (!this.renderer.hasZonesFor(hunk.id)) {
-              await this.renderer.createZonesForHunk(editor, hunk);
-            }
-          }
-        }
-      }),
-    );
+    await this.host.initialize(this.store, {
+      acceptChange: (id) => this.acceptChange(id),
+      rejectChange: (id) => this.rejectChange(id),
+      acceptAllForFile: (file) => this.acceptAllForFile(file),
+      rejectAllForFile: (file) => this.rejectAllForFile(file),
+      clearAll: () => this.clearAll(),
+      openBaselineDiff: (file) => this.openBaselineDiff(file),
+      baselineContent: (file) => this.snapshotStorage.getBaselineSnapshot(file)?.content,
+      onManualEdit: async (file, changes) => {
+        if (this.editGuard.isSystemEdit() || !this.store.hasPendingChangesForFile(file)) return;
+        await this.handleManualEdit(file, changes);
+      },
+    }, clearOnStartup);
 
     // Set initial context for keybindings
     this.updatePendingContext();
@@ -275,75 +229,17 @@ export class DiffSystem implements vscode.Disposable {
     queueMicrotask(() => {
       this._pendingContextScheduled = false;
       const hasPending = this.store.getPendingCount() > 0;
-      vscode.commands.executeCommand('setContext', 'skycode.hasPendingHunks', hasPending);
+      this.host.setPendingContext(hasPending);
     });
   }
 
-  private registerCommands(): void {
-    this.disposables.push(
-      vscode.commands.registerCommand('skycode.diff.accept', async (pendingId: string) => {
-        await this.acceptChange(pendingId);
-      }),
-      vscode.commands.registerCommand('skycode.diff.reject', async (pendingId: string) => {
-        await this.rejectChange(pendingId);
-      }),
-      vscode.commands.registerCommand('skycode.diff.acceptAllInFile', async () => {
-        const editor = vscode.window.activeTextEditor;
-        if (editor) { await this.acceptAllForFile(editor.document.uri.fsPath); }
-      }),
-      vscode.commands.registerCommand('skycode.diff.rejectAllInFile', async () => {
-        const editor = vscode.window.activeTextEditor;
-        if (editor) { await this.rejectAllForFile(editor.document.uri.fsPath); }
-      }),
-      vscode.commands.registerCommand('skycode.diff.clearAll', async () => {
-        await this.clearAll();
-        vscode.window.showInformationMessage(t('diff.allCleared'));
-      }),
-      // [SKYCODE] «Как было до агента» для стандартного окна сравнения VS Code.
-      vscode.workspace.registerTextDocumentContentProvider(DiffSystem.BASELINE_SCHEME, {
-        provideTextDocumentContent: (uri) => this.snapshotStorage.getBaselineSnapshot(uri.query)?.content ?? '',
-      }),
-      vscode.commands.registerCommand('skycode.diff.openBaselineDiff', async (fsPath?: string) => {
-        const target = fsPath ?? vscode.window.activeTextEditor?.document.uri.fsPath;
-        if (target && !(await this.openBaselineDiff(target))) {
-          vscode.window.showInformationMessage(t('diff.noPendingForFile'));
-        }
-      }),
-    );
-  }
-
-  /** URI-схема снимка файла до правок агента (путь — в query, чтобы не зависеть от экранирования). */
   static readonly BASELINE_SCHEME = 'skycode-base';
 
-  /**
-   * [SKYCODE] Открыть стандартное окно сравнения «до агента ↔ сейчас»: добавленное зелёным,
-   * удалённое красным, стрелки отката по кускам — всё средствами VS Code, без вставок в код.
-   * Удалённый агентом файл — только левая сторона (как было).
-   * false — непринятых правок у файла нет, сравнивать не с чем (ничего не открыто).
-   */
   async openBaselineDiff(fsPath: string): Promise<boolean> {
-    const name = path.basename(fsPath);
-    const baseUri = vscode.Uri.from({ scheme: DiffSystem.BASELINE_SCHEME, path: `/${name}`, query: fsPath });
-    const fileUri = vscode.Uri.file(fsPath);
-    const exists = await vscode.workspace.fs.stat(fileUri).then(() => true, () => false);
+    const exists = await this.host.statFile(fsPath).then(() => true, () => false);
     const baseline = this.snapshotStorage.getBaselineSnapshot(fsPath);
-    if (!baseline || (exists && !this.store.hasPendingChangesForFile(fsPath))) {
-      return false;
-    }
-    if (!exists) {
-      await vscode.window.showTextDocument(baseUri, { preview: true });
-      return true;
-    }
-    // Новый файл (до агента его не было): сравнивать не с чем — VS Code рисует пустую
-    // «удалённую» строку слева. Открываем сам файл, правки подсвечены декорациями.
-    if (baseline.content.length === 0) {
-      await vscode.window.showTextDocument(fileUri, { preview: true });
-      return true;
-    }
-    await vscode.commands.executeCommand('vscode.diff', baseUri, fileUri, t('diff.baselineDiffTitle', { file: name }), {
-      preview: true,
-    });
-    return true;
+    if (!baseline || (exists && !this.store.hasPendingChangesForFile(fsPath))) return false;
+    return this.host.openBaselineDiff(fsPath, baseline.content, exists);
   }
 
   private ensureInitialized(): void {
@@ -424,7 +320,7 @@ export class DiffSystem implements vscode.Disposable {
    */
   private async handleManualEdit(
     fsPath: string,
-    contentChanges: readonly vscode.TextDocumentContentChangeEvent[],
+    contentChanges: readonly DiffDocumentChange[],
   ): Promise<void> {
     // Process changes in reverse order (bottom-to-top) to preserve line numbers
     const sorted = [...contentChanges].sort(
@@ -466,16 +362,10 @@ export class DiffSystem implements vscode.Disposable {
     const hunk = this.store.getHunk(hunkId);
     if (!hunk || hunk.status !== 'pending') { return; }
 
-    const doc = vscode.workspace.textDocuments.find(
-      (d) => d.uri.fsPath.toLowerCase() === fsPath.toLowerCase(),
-    );
-    if (!doc) { return; }
-
-    // Read current lines in hunk range
-    const currentLines: string[] = [];
-    for (let i = hunk.currentStartLine - 1; i < hunk.currentEndLine - 1 && i < doc.lineCount; i++) {
-      currentLines.push(doc.lineAt(i).text);
-    }
+    const content = this.host.editor.getOpenDocumentText(fsPath);
+    if (content === undefined) { return; }
+    const lines = content.split(/\r\n|\n|\r/);
+    const currentLines = lines.slice(hunk.currentStartLine - 1, hunk.currentEndLine - 1);
 
     // Normalize: strip trailing \r from removedLines (Windows line endings from diff library)
     const normalizedRemoved = hunk.removedLines.map((l) => l.replace(/\r$/, ''));
@@ -517,16 +407,9 @@ export class DiffSystem implements vscode.Disposable {
       return;
     }
 
-    const doc = await vscode.workspace.openTextDocument(fsPath);
-
-    // Save unsaved user edits before AI modifies the file
-    if (doc.isDirty) {
-      Logger.log('[DiffSystem] Saving dirty file before AI edit:', fsPath);
-      await doc.save();
-    }
-
-    // Take snapshot of current file content
-    const content = doc.getText();
+    await this.host.editor.readDocumentText(fsPath);
+    await this.host.editor.saveOpenDocumentIfDirty(fsPath);
+    const content = await this.host.editor.readDocumentText(fsPath);
     const snapId = this.snapshotStorage.saveBeforeAI(fsPath, rgId, messageTs, content);
     Logger.log(`[DiffSystem] Snapshot saved: ${snapId} for ${path.basename(fsPath)} (messageTs=${messageTs}, size=${content.length}, rgId=${rgId.slice(0,8)})`);
   }
@@ -619,7 +502,7 @@ export class DiffSystem implements vscode.Disposable {
   private async ensureDocumentLoaded(fsPath: string): Promise<void> {
     const key = fsPath.toLowerCase();
     if (this._loadedDocs.has(key)) { return; }
-    await vscode.workspace.openTextDocument(fsPath);
+    await this.host.editor.readDocumentText(fsPath);
     this._loadedDocs.add(key);
   }
 
@@ -777,16 +660,7 @@ export class DiffSystem implements vscode.Disposable {
       if (remaining.length === 0) {
         await this.deleteFileIfEmpty(fsPath);
       } else {
-        const editor = vscode.window.visibleTextEditors.find(
-          (e) => e.document.uri.fsPath.toLowerCase() === fsPath.toLowerCase(),
-        );
-        if (editor) {
-          for (const h of remaining) {
-            if (!this.renderer.hasZonesFor(h.id)) {
-              await this.renderer.createZonesForHunk(editor, h);
-            }
-          }
-        }
+        await this.host.refreshFile(fsPath);
       }
 
       // Cleanup snapshots when no pending hunks remain for this file
@@ -797,7 +671,7 @@ export class DiffSystem implements vscode.Disposable {
   async acceptAllForFile(fsPath: string): Promise<void> {
     this.ensureInitialized();
     await this.hunkReverter.acceptAllForFile(fsPath);
-    this.renderer.clearForFile(fsPath);
+    this.host.clearForFile(fsPath);
     this.checkSnapshotCleanup(fsPath);
     await this.closeBaselineDiffTabs(fsPath);
   }
@@ -805,7 +679,7 @@ export class DiffSystem implements vscode.Disposable {
   async rejectAllForFile(fsPath: string): Promise<void> {
     this.ensureInitialized();
     await this.hunkReverter.rejectAllForFile(fsPath);
-    this.renderer.clearForFile(fsPath);
+    this.host.clearForFile(fsPath);
     await this.deleteFileIfEmpty(fsPath);
     await this.closeBaselineDiffTabs(fsPath);
   }
@@ -821,29 +695,7 @@ export class DiffSystem implements vscode.Disposable {
       if (this.store.hasPendingChangesForFile(fsPath)) {
         return;
       }
-      const key = path.resolve(fsPath).toLowerCase();
-      const tabs: vscode.Tab[] = [];
-      let wasActive = false;
-      for (const group of vscode.window.tabGroups.all) {
-        for (const tab of group.tabs) {
-          const input = tab.input;
-          if (
-            input instanceof vscode.TabInputTextDiff &&
-            input.original.scheme === DiffSystem.BASELINE_SCHEME &&
-            path.resolve(input.modified.fsPath).toLowerCase() === key
-          ) {
-            tabs.push(tab);
-            wasActive = wasActive || tab.isActive;
-          }
-        }
-      }
-      if (tabs.length === 0) {
-        return;
-      }
-      await vscode.window.tabGroups.close(tabs, true);
-      if (wasActive && (await vscode.workspace.fs.stat(vscode.Uri.file(fsPath)).then(() => true, () => false))) {
-        await vscode.window.showTextDocument(vscode.Uri.file(fsPath), { preview: false });
-      }
+      await this.host.closeBaselineDiffTabs(fsPath);
     } catch (error) {
       Logger.warn(`[DiffSystem] Could not close baseline diff for ${path.basename(fsPath)}: ${error}`);
     }
@@ -889,7 +741,7 @@ export class DiffSystem implements vscode.Disposable {
         await this.hunkReverter.rejectAllForFile(fsPath);
       }
 
-      this.renderer.clearForFile(fsPath);
+      this.host.clearForFile(fsPath);
       await this.deleteFileIfEmpty(fsPath);
 
       this.snapshotStorage.cleanupForFile(fsPath);
@@ -903,24 +755,14 @@ export class DiffSystem implements vscode.Disposable {
    */
   private async deleteFileIfEmpty(fsPath: string): Promise<void> {
     try {
-      const uri = vscode.Uri.file(fsPath);
-      const stat = await vscode.workspace.fs.stat(uri);
+      const stat = await this.host.statFile(fsPath);
       if (stat.size > 0) {
-        const bytes = await vscode.workspace.fs.readFile(uri);
+        const bytes = await this.host.editor.readFile(fsPath);
         const content = Buffer.from(bytes).toString('utf-8');
         if (content.trim().length > 0) { return; }
       }
-
-      // Close any open tabs for this file before deletion
-      for (const group of vscode.window.tabGroups.all) {
-        for (const tab of group.tabs) {
-          if (tab.input instanceof vscode.TabInputText && tab.input.uri.fsPath.toLowerCase() === fsPath.toLowerCase()) {
-            await vscode.window.tabGroups.close(tab);
-          }
-        }
-      }
-
-      await vscode.workspace.fs.delete(uri);
+      await this.host.closeFileTabs(fsPath);
+      await this.host.editor.deleteFile(fsPath);
       Logger.log(`[DiffSystem] Deleted empty file after reject: ${path.basename(fsPath)}`);
     } catch (e) {
       Logger.debug(`[DiffSystem] deleteFileIfEmpty skipped for ${path.basename(fsPath)}:`, e);
@@ -1027,7 +869,7 @@ export class DiffSystem implements vscode.Disposable {
       }
       // Only clear renderer for reverted hunks, not ALL hunks in file
       for (const hunk of remainingPending) {
-        this.renderer.removeZonesForHunk(hunk.id);
+        this.host.removeZonesForHunk(hunk.id);
       }
     }
 
@@ -1063,23 +905,10 @@ export class DiffSystem implements vscode.Disposable {
    * Uses editGuard to prevent false manual edit detection.
    */
   private async restoreFileFromSnapshot(fsPath: string, content: string): Promise<void> {
-    const uri = vscode.Uri.file(fsPath);
     await this.editGuard.withSystemEdit(async () => {
-      const doc = await vscode.workspace.openTextDocument(uri);
-      const currentSize = doc.getText().length;
-      const edit = new vscode.WorkspaceEdit();
-      const fullRange = new vscode.Range(
-        doc.positionAt(0),
-        doc.positionAt(currentSize),
-      );
-      edit.replace(uri, fullRange, content);
-      const applied = await vscode.workspace.applyEdit(edit);
-      if (applied) {
-        await doc.save();
-        Logger.log(`[DiffSystem] File restored from snapshot: ${path.basename(fsPath)} (${currentSize} → ${content.length} chars)`);
-      } else {
-        Logger.error(`[DiffSystem] Failed to apply snapshot edit for ${path.basename(fsPath)}`);
-      }
+      const currentSize = (await this.host.editor.readDocumentText(fsPath)).length;
+      await this.host.editor.writeDocumentText(fsPath, content, false);
+      Logger.log(`[DiffSystem] File restored from snapshot: ${path.basename(fsPath)} (${currentSize} → ${content.length} chars)`);
     });
   }
 
@@ -1109,7 +938,7 @@ export class DiffSystem implements vscode.Disposable {
 
   async clearAll(): Promise<void> {
     this.ensureInitialized();
-    this.renderer.clearAll();
+    this.host.clearAll();
     this.store.clearAll();
     this.currentResponseGroups.clear();
   }
@@ -1159,8 +988,7 @@ export class DiffSystem implements vscode.Disposable {
     }
 
     try {
-      const doc = await vscode.workspace.openTextDocument(fsPath);
-      const lines = doc.getText().split('\n');
+      const lines = (await this.host.editor.readDocumentText(fsPath)).replace(/\r\n/g, '\n').split('\n');
 
       // Virtual reverse-apply: undo every remaining pending hunk (bottom-to-top)
       const sorted = [...remainingPending].sort(
@@ -1220,7 +1048,7 @@ export class DiffSystem implements vscode.Disposable {
     originalContent: string,
     newContent: string,
   ): Promise<string | undefined> {
-    const config = vscode.workspace.getConfiguration('skycode');
+    const config = getHostConfiguration('skycode');
     const validateEnabled = config.get<boolean>('validateSyntaxBeforeApply', true);
 
     if (!validateEnabled) {
@@ -1281,7 +1109,7 @@ export class DiffSystem implements vscode.Disposable {
     originalContent: string,
     changedLineCount: number,
   ): string | undefined {
-    const config = vscode.workspace.getConfiguration('skycode');
+    const config = getHostConfiguration('skycode');
     const blockEnabled = config.get<boolean>('blockLargeFileRewrites', false);
 
     if (!blockEnabled) { return undefined; }
@@ -1348,11 +1176,10 @@ export class DiffSystem implements vscode.Disposable {
     } else {
       Logger.log(`[DiffSystem] preRejectForNewEdit: no snapshot, falling back to per-hunk reject`);
       await this.hunkReverter.rejectAllForFile(fsPath);
-      const doc = await vscode.workspace.openTextDocument(fsPath);
-      restoredContent = doc.getText();
+      restoredContent = await this.host.editor.readDocumentText(fsPath);
     }
 
-    this.renderer.clearForFile(fsPath);
+    this.host.clearForFile(fsPath);
     return restoredContent;
   }
 
@@ -1364,11 +1191,11 @@ export class DiffSystem implements vscode.Disposable {
    * Nestable — must be matched by an equal number of resumeRendering() calls.
    */
   suspendRendering(): void {
-    this.renderer.suspend();
+    this.host.suspend();
   }
 
   async resumeRendering(): Promise<void> {
-    await this.renderer.flush();
+    await this.host.flush();
   }
 
   /**
@@ -1405,19 +1232,19 @@ export class DiffSystem implements vscode.Disposable {
   // ==================== Keyboard navigation facade ====================
 
   navigateNextHunk(): Promise<void> {
-    return this.keyboardNav.nextHunk();
+    return this.host.nextHunk();
   }
 
   navigatePrevHunk(): Promise<void> {
-    return this.keyboardNav.prevHunk();
+    return this.host.prevHunk();
   }
 
   acceptCurrentHunk(): Promise<void> {
-    return this.keyboardNav.acceptCurrent();
+    return this.host.acceptCurrent();
   }
 
   rejectCurrentHunk(): Promise<void> {
-    return this.keyboardNav.rejectCurrent();
+    return this.host.rejectCurrent();
   }
 
   // ==================== External Change Detection ====================
@@ -1430,9 +1257,9 @@ export class DiffSystem implements vscode.Disposable {
   private startExternalChangeDetection(): void {
     // Level 2: Watch for save events on files with pending changes
     this.disposables.push(
-      vscode.workspace.onDidSaveTextDocument(async (doc) => {
+      this.host.onDidSaveDocument(async (file) => {
         if (this.editGuard.isSystemEdit()) { return; }
-        await this.checkFileStale(doc.uri.fsPath, 'external_save');
+        await this.checkFileStale(file, 'external_save');
       }),
     );
 
@@ -1455,11 +1282,7 @@ export class DiffSystem implements vscode.Disposable {
   private setupGitWatcher(): void {
     void this.attachGitApi();
     try {
-      if (typeof vscode.extensions?.onDidChange === 'function') {
-        this.disposables.push(
-          vscode.extensions.onDidChange(() => { void this.attachGitApi(); }),
-        );
-      }
+      this.disposables.push(this.host.onExtensionsChanged(() => { void this.attachGitApi(); }));
     } catch (e) {
       Logger.warn('[DiffSystem] Cannot watch extension activation for git', e);
     }
@@ -1468,18 +1291,14 @@ export class DiffSystem implements vscode.Disposable {
   private async attachGitApi(): Promise<void> {
     if (this.gitApiAttached) { return; }
     try {
-      const ext = vscode.extensions.getExtension<any>('vscode.git');
-      if (!ext) { return; }
-
-      const exports = ext.isActive ? ext.exports : await ext.activate();
-      const gitApi = exports?.getAPI?.(1);
+      const gitApi = await this.host.getGitApi();
       if (!gitApi) { return; }
 
       this.gitApiAttached = true;
 
       for (const repo of gitApi.repositories) { this.attachToRepo(repo); }
       if (typeof gitApi.onDidOpenRepository === 'function') {
-        this.disposables.push(gitApi.onDidOpenRepository((repo: any) => this.attachToRepo(repo)));
+        this.disposables.push(gitApi.onDidOpenRepository((repo: DiffGitRepository) => this.attachToRepo(repo)));
       }
       Logger.log(`[DiffSystem] Git watcher attached (${gitApi.repositories.length} repo(s))`);
     } catch (e) {
@@ -1487,7 +1306,7 @@ export class DiffSystem implements vscode.Disposable {
     }
   }
 
-  private attachToRepo(repo: any): void {
+  private attachToRepo(repo: DiffGitRepository): void {
     const root: string | undefined = repo?.rootUri?.fsPath;
     if (!root) { return; }
 
@@ -1516,7 +1335,7 @@ export class DiffSystem implements vscode.Disposable {
    * `onDidCommit` alone only fires for commits made through the git extension,
    * which is why external commits used to leave hunks pending forever.
    */
-  private onRepoStateChanged(repo: any): void {
+  private onRepoStateChanged(repo: DiffGitRepository): void {
     const root: string | undefined = repo?.rootUri?.fsPath;
     if (!root) { return; }
 
@@ -1555,7 +1374,7 @@ export class DiffSystem implements vscode.Disposable {
    * Files outside the HEAD diff stay pending: a commit of file A is not approval
    * of file B. Staging without committing is deliberately not treated as approval.
    */
-  private async reconcileAfterHeadChange(repo: any, prevCommit: string, nextCommit: string): Promise<void> {
+  private async reconcileAfterHeadChange(repo: DiffGitRepository, prevCommit: string, nextCommit: string): Promise<void> {
     const pendingFiles = this.store.getFilesWithPendingChanges();
     if (pendingFiles.length === 0) { return; }
 
@@ -1591,13 +1410,13 @@ export class DiffSystem implements vscode.Disposable {
 
     if (accepted.length > 0) {
       Logger.log(`[DiffSystem] Auto-accepted pending hunks for ${accepted.length} file(s) captured by git`);
-      vscode.window.showInformationMessage(
+      this.host.showInformation(
         t('diff.gitAutoAccepted', { files: DiffSystem.formatFileList(accepted) }),
       );
     }
     if (closed.length > 0) {
       Logger.log(`[DiffSystem] Closed pending hunks for ${closed.length} file(s) rewritten by git`);
-      vscode.window.showInformationMessage(
+      this.host.showInformation(
         t('diff.gitOverwritten', { files: DiffSystem.formatFileList(closed) }),
       );
     }
@@ -1643,10 +1462,9 @@ export class DiffSystem implements vscode.Disposable {
    * Files git rewrote between two commits. Covers commit, checkout, pull, merge,
    * rebase and reset alike — whatever moved HEAD.
    */
-  private async getFilesChangedBetween(repo: any, from: string, to: string): Promise<Set<string> | null> {
+  private async getFilesChangedBetween(repo: DiffGitRepository, from: string, to: string): Promise<Set<string> | null> {
     try {
-      const changes: Array<{ uri?: vscode.Uri; originalUri?: vscode.Uri; renameUri?: vscode.Uri }> =
-        await repo.diffBetween(from, to);
+      const changes = await repo.diffBetween(from, to);
 
       const files = new Set<string>();
       for (const change of changes ?? []) {
@@ -1668,7 +1486,7 @@ export class DiffSystem implements vscode.Disposable {
    */
   private closePendingWithoutEdit(fsPath: string): number {
     const count = this.hunkReverter.markResolvedWithoutEdit(fsPath, 'rejected');
-    this.renderer.clearForFile(fsPath);
+    this.host.clearForFile(fsPath);
     this.updatePendingContext();
     return count;
   }
@@ -1821,7 +1639,7 @@ export class DiffSystem implements vscode.Disposable {
 
       this.closePendingWithoutEdit(fsPath);
 
-      vscode.window.showInformationMessage(
+      this.host.showInformation(
         `File "${path.basename(fsPath)}" changed externally (${reason}). Diff closed.`,
       );
 
@@ -1884,8 +1702,7 @@ export class DiffSystem implements vscode.Disposable {
 
   dispose(): void {
     this.stopExternalChangeDetection();
-    this.renderer.dispose();
-    this.keyboardNav.dispose();
+    this.host.dispose();
     this.store.dispose();
     for (const d of this.disposables) { d.dispose(); }
     this.disposables = [];
@@ -1897,9 +1714,9 @@ export class DiffSystem implements vscode.Disposable {
 
 let diffSystemInstance: DiffSystem | null = null;
 
-export function getDiffSystem(context?: vscode.ExtensionContext): DiffSystem {
+export function getDiffSystem(context?: DiffContext, host?: DiffHost): DiffSystem {
   if (!diffSystemInstance && context) {
-    diffSystemInstance = new DiffSystem(context);
+    diffSystemInstance = new DiffSystem(context, host);
   }
   if (!diffSystemInstance) {
     throw new Error('DiffSystem not initialized. Pass ExtensionContext on first call.');
@@ -1908,10 +1725,16 @@ export function getDiffSystem(context?: vscode.ExtensionContext): DiffSystem {
 }
 
 export async function initDiffSystem(
-  context: vscode.ExtensionContext,
+  context: DiffContext,
   clearOnStartup: boolean = false,
+  host?: DiffHost,
 ): Promise<DiffSystem> {
-  const system = getDiffSystem(context);
+  const system = getDiffSystem(context, host);
   await system.initialize(clearOnStartup);
   return system;
+}
+
+export function disposeDiffSystem(): void {
+  diffSystemInstance?.dispose();
+  diffSystemInstance = null;
 }

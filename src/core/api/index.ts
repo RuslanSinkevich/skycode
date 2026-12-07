@@ -17,7 +17,6 @@ import { OpenRouterHandler } from "./providers/openrouter"
 import { QwenHandler } from "./providers/qwen"
 import { QwenCodeHandler } from "./providers/qwen-code"
 import { QwenWebHandler } from "./providers/qwen-web"
-import { VsCodeLmHandler } from "./providers/vscode-lm"
 import { GigaChatHandler } from "./providers/gigachat"
 import { YandexGptHandler } from "./providers/yandexgpt"
 import { ApiStream, ApiStreamUsageChunk } from "./transform/stream"
@@ -30,6 +29,17 @@ export interface ApiHandler {
 	getModel(): ApiHandlerModel
 	getApiStreamUsage?(): Promise<ApiStreamUsageChunk | undefined>
 	abort(): void
+}
+
+type VsCodeLmFactory = (options: CommonApiHandlerOptions & {
+	vsCodeLmModelSelector?: ApiConfiguration["planModeVsCodeLmModelSelector"]
+}) => ApiHandler
+
+let vsCodeLmFactory: VsCodeLmFactory | undefined
+
+/** Installed by the embedded host; standalone mode does not depend on VS Code. */
+export function registerVsCodeLmProvider(factory: VsCodeLmFactory): void {
+	vsCodeLmFactory = factory
 }
 
 export interface ApiHandlerModel {
@@ -162,7 +172,10 @@ function createHandlerForProvider(
 				apiModelId: isPlan ? options.planModeApiModelId : options.actModeApiModelId,
 			})
 		case "vscode-lm":
-			return new VsCodeLmHandler({
+			if (!vsCodeLmFactory) {
+				throw new Error("The VS Code Language Model provider requires the embedded VS Code host.")
+			}
+			return vsCodeLmFactory({
 				onRetryAttempt: options.onRetryAttempt,
 				vsCodeLmModelSelector:
 					isPlan ? options.planModeVsCodeLmModelSelector : options.actModeVsCodeLmModelSelector,

@@ -5,13 +5,12 @@ import { SkycodeIgnoreController } from "@core/ignore/SkycodeIgnoreController"
 import { CommandPermissionController } from "@core/permissions"
 import { DiffViewProvider } from "@integrations/editor/DiffViewProvider"
 import { BrowserSession } from "@services/browser/BrowserSession"
-import { UrlContentFetcher } from "@services/browser/UrlContentFetcher"
+import type { UrlContentFetcher, UrlContentFetcherContext } from "@services/browser/UrlContentFetcher"
 import { McpHub } from "@services/mcp/McpHub"
 import { SkycodeAsk, SkycodeSay } from "@shared/ExtensionMessage"
 import { SkycodeContent } from "@shared/messages/content"
 import { SkycodeDefaultTool } from "@shared/tools"
 import { SkycodeAskResponse } from "@shared/WebviewMessage"
-import * as vscode from "vscode"
 import { isGPT5ModelFamily, modelDoesntSupportWebp, getSessionLimitsForModel } from "@/utils/model-utils"
 import { getApiSettingsMode, type Mode } from "@shared/storage/types"
 import type { ApiProviderInfo } from "@core/api"
@@ -87,7 +86,7 @@ export class ToolExecutor {
 
 	constructor(
 		// Core Services & Managers
-		private context: vscode.ExtensionContext,
+		private context: UrlContentFetcherContext,
 		private taskState: TaskState,
 		private messageStateHandler: MessageStateHandler,
 		private api: ApiHandler,

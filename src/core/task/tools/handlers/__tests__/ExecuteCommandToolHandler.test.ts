@@ -227,13 +227,13 @@ describe("ExecuteCommandToolHandler", () => {
 				getAskCalled().should.be.false()
 			})
 
-			it("should auto-approve safe pipeline (cat | grep | sort)", async () => {
+			it("requires approval for a pipeline even when each segment is classified safe", async () => {
 				const { config, getAskCalled } = createMockConfig({
 					autoApproveResult: [true, false],
 				})
 
 				await handler.execute(config, createBlock("cat file.txt | grep TODO | sort"))
-				getAskCalled().should.be.false()
+				getAskCalled().should.be.true()
 			})
 
 			it("should require approval for unsafe command (npm install)", async () => {
@@ -595,10 +595,8 @@ describe("findAllowedCommandPattern", () => {
 		should.not.exist(findAllowedCommandPattern("npm run $(whoami)", patterns))
 	})
 
-	it("still honours a pattern that asks for chaining itself", () => {
-		findAllowedCommandPattern("npm run build | tee build.log", ["npm run build | tee *"])!.should.equal(
-			"npm run build | tee *",
-		)
+	it("refuses chaining even when a saved pattern explicitly contains it", () => {
+		should.not.exist(findAllowedCommandPattern("npm run build | tee build.log", ["npm run build | tee *"]))
 	})
 
 	it("returns nothing for an empty command", () => {

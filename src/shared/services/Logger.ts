@@ -4,6 +4,13 @@
 export class Logger {
 	private static isVerbose = process.env.IS_DEV === "true"
 
+	private static observers = new Set<(level: string, message: string) => void>()
+
+	static observe(observer: (level: string, message: string) => void): () => void {
+		Logger.observers.add(observer)
+		return () => { Logger.observers.delete(observer) }
+	}
+
 	private static output: (msg: string) => void = console.log
 
 	/**
@@ -45,6 +52,9 @@ export class Logger {
 				fullMessage += ` ${args.map((arg) => Logger.#formatArg(arg)).join(" ")}`
 			}
 			const errorSuffix = error?.message ? ` ${error.message}` : ""
+			for (const observer of Logger.observers) {
+				try { observer(level, fullMessage + errorSuffix) } catch { /* Diagnostics must not affect logging. */ }
+			}
 			Logger.output(`${level} ${fullMessage}${errorSuffix}`.trimEnd())
 		} catch {
 			// do nothing if Logger fails

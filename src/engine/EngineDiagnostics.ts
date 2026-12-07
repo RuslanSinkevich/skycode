@@ -1,0 +1,60 @@
+import { Logger } from "@/shared/services/Logger"
+import type { AgentDiagnosticMessage } from "@/services/external-access/ExternalAgentTasks"
+
+const MAX_MESSAGES = 32
+const MAX_LOGS = 128
+
+/** Never export raw provider errors, tool payloads, file contents or request bodies. */
+export function classifyDiagnostic(text: string): string {
+	if (/EPERM|EBUSY|EACCES/.test(text) && /rename/i.test(text)) return "Filesystem rename denied or busy (atomic write)"
+	if (/reading ['"]ts['"]/.test(text)) return "TypeError: cannot read timestamp of undefined message"
+	if (/ripgrep|binary rg|rg\.exe/i.test(text)) return "Ripgrep binary unavailable"
+	if (/API key|authentication|unauthorized|\b401\b/i.test(text)) return "Provider authentication failed or missing credentials"
+	if (/\b429\b|rate.limit/i.test(text)) return "Provider rate limit"
+	if (/\b403\b|forbidden/i.test(text)) return "Provider or resource access denied"
+	if (/timeout|ETIMEDOUT/i.test(text)) return "Operation timed out"
+	if (/ECONNREFUSED|ECONNRESET|ENOTFOUND|network/i.test(text)) return "Network connection failed"
+	if (/\b50[0234]\b/.test(text)) return "Provider or upstream server error"
+	if (/persist|write task history/i.test(text)) return "State persistence failed"
+	return "Other error (raw details withheld)"
+}
+
+/** Best-effort filtering of assistant-visible prose, not a guarantee against arbitrary secrets. */
+export function sanitizeDiagnosticText(text: string): string {
+	return text
+		.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+		.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "")
+		.replace(/-----BEGIN[\s\S]*?(?:-----END[^\n]*-----|$)/g, "[REDACTED]")
+		.split("\n")
+		.map(line => /api[ _-]?key|access[ _-]?token|refresh[ _-]?token|authorization|bearer|password|secret|cookie|credential|парол|токен|ключ доступа/i.test(line) ? "[REDACTED SENSITIVE LINE]" : line
+			.replace(/https?:\/\/[^\s<>"']+/g, "[URL]")
+			.replace(/[A-Za-z0-9_+/=-]{32,}/g, "[REDACTED]"))
+		.join("\n").slice(0, 1500)
+}
+
+export function diagnosticMessages(messages: readonly { ts: number; type: string; say?: string; ask?: string; text?: string; partial?: boolean }[]): AgentDiagnosticMessage[] {
+	const result: AgentDiagnosticMessage[] = []
+	for (const message of messages.slice(-100)) {
+		if (!message.text || message.partial) continue
+		const kind = message.type === "say" ? message.say : message.ask
+		if (kind === "error" || kind === "error_retry" || kind === "api_req_failed") {
+			result.push({ ts: message.ts, kind, text: classifyDiagnostic(message.text) })
+		} else if (message.type === "say" && kind === "text") {
+			result.push({ ts: message.ts, kind, text: sanitizeDiagnosticText(message.text) })
+		}
+	}
+	return result.slice(-MAX_MESSAGES)
+}
+
+export function captureEngineDiagnostics() {
+	const entries: { at: number; level: string; text: string }[] = []
+	const close = Logger.observe((level, message) => {
+		if (level !== "ERROR" && level !== "WARN") return
+		entries.push({ at: Date.now(), level, text: classifyDiagnostic(message) })
+		if (entries.length > MAX_LOGS) entries.shift()
+	})
+	return {
+		get: (since: number, until: number) => entries.filter(entry => entry.at >= since && entry.at <= until).slice(-64),
+		close,
+	}
+}

@@ -1,5 +1,6 @@
 import { describe, it, beforeEach } from 'mocha'
 import 'should'
+import { vscodeTaskEditorHost } from '@/hosts/vscode/VscodeTaskEditorHost'
 import { HunkApplier } from '../HunkApplier'
 import { PositionTracker } from '../PositionTracker'
 import { SystemEditGuard } from '../SystemEditGuard'
@@ -30,7 +31,7 @@ describe('HunkApplier', () => {
     await snapshotStorage.initialize()
     positionTracker = new PositionTracker(store)
     editGuard = new SystemEditGuard()
-    applier = new HunkApplier(store, snapshotStorage, positionTracker, editGuard)
+    applier = new HunkApplier(store, snapshotStorage, positionTracker, editGuard, vscodeTaskEditorHost)
 
     rgId = store.createResponseGroup(Date.now(), 'test')
 

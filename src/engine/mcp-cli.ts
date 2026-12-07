@@ -1,0 +1,94 @@
+import { randomUUID } from "node:crypto"
+import { parseArgs } from "node:util"
+import { managedEngineStatus, startManagedEngine, stopManagedEngine, managedEngineDiagnostics } from "./EngineManager"
+import { discoverEnginePairing, workspaceIdentity } from "./EnginePairing"
+import type { EventEmitter } from "node:events"
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
+import { z } from "zod"
+
+interface ClientSocket extends EventEmitter {
+	send(message: string): void
+	terminate(): void
+}
+const WebSocket = require("ws") as new (url: string, protocols: string[], options: {
+	headers: Record<string, string>; maxPayload: number; handshakeTimeout: number
+}) => ClientSocket
+
+const prompt = z.string().trim().min(1).max(4096)
+const jobId = z.string().uuid()
+const sessionId = z.string().regex(/^external_[a-f0-9-]{36}$/)
+
+async function main() {
+	const { values } = parseArgs({ options: { workspace: { type: "string" } }, allowPositionals: false })
+	const workspace = values.workspace ? await workspaceIdentity(values.workspace) : undefined
+	const url = process.env.SKYCODE_ENGINE_URL ?? ""
+	const token = process.env.SKYCODE_AGENT_TOKEN ?? ""
+	if (!workspace && (!/^ws:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/rpc$/.test(url) || !/^[a-f0-9]{64}$/.test(token))) {
+		throw new Error("Use --workspace PATH, or set SKYCODE_ENGINE_URL (loopback WebSocket /rpc) and SKYCODE_AGENT_TOKEN")
+	}
+
+	async function request(endpoint: { url: string; token: string }, action: string, args: object = {}) {
+		const id = randomUUID()
+		return new Promise<unknown>((resolve, reject) => {
+			const socket = new WebSocket(endpoint.url, ["skycode.v1"], {
+				headers: { Authorization: "Bearer " + endpoint.token }, maxPayload: 1024 * 1024, handshakeTimeout: 5000,
+			})
+			let finished = false
+			const timer = setTimeout(() => finish(new Error("Engine request timed out")), 10000)
+			function finish(error?: Error, result?: unknown) {
+				if (finished) return
+				finished = true
+				clearTimeout(timer)
+				socket.terminate()
+				if (error) reject(error)
+				else resolve(result)
+			}
+			socket.on("open", () => socket.send(JSON.stringify({ type: "agent_request", id, action, ...args })))
+			socket.on("message", (raw: Buffer) => {
+				try {
+					const response = JSON.parse(raw.toString("utf8"))
+					if (response.type !== "agent_response" || response.id !== id) return finish(new Error("Invalid engine response"))
+					if (response.error) return finish(new Error(String(response.error)))
+					finish(undefined, response.result)
+				} catch { finish(new Error("Invalid engine response")) }
+			})
+			socket.on("error", () => finish(new Error("Could not connect to Skycode Engine")))
+			socket.on("close", () => finish(new Error("Engine connection closed")))
+		})
+	}
+
+	async function call(action: string, args: object = {}) {
+		if (!workspace) return request({ url, token }, action, args)
+		const pairing = await discoverEnginePairing(workspace.workspace)
+		if (!pairing) throw new Error("No local Skycode Engine for the configured workspace")
+		const info = await request(pairing, "info") as { workspace?: string; instanceId?: string; host?: string }
+		if (!info || typeof info.workspace !== "string" || (await workspaceIdentity(info.workspace)).id !== workspace.id || info.host !== pairing.host || info.instanceId !== pairing.instanceId) throw new Error("Skycode Engine workspace or instance mismatch")
+		return action === "info" ? info : request(pairing, action, args)
+	}
+
+	const server = new McpServer({ name: "skycode-engine", version: "1.0.0" })
+	async function result(action: string, args: object = {}) {
+		try { return { content: [{ type: "text" as const, text: JSON.stringify(await call(action, args)) }] } }
+		catch (error) { return { isError: true, content: [{ type: "text" as const, text: error instanceof Error ? error.message : "Engine request failed" }] } }
+	}
+	server.registerTool("start_task", { description: "Propose a task to Skycode. Local launch and tool approvals still apply.", inputSchema: { prompt } }, ({ prompt }) => result("start", { prompt }))
+	server.registerTool("get_task", { description: "Read task status and final result.", inputSchema: { jobId } }, ({ jobId }) => result("status", { jobId }))
+	server.registerTool("cancel_task", { description: "Cancel a task owned by this adapter.", inputSchema: { jobId } }, ({ jobId }) => result("cancel", { jobId }))
+	server.registerTool("continue_task", { description: "Propose a continuation to an owned completed session.", inputSchema: { sessionId, prompt } }, ({ sessionId, prompt }) => result("continue", { sessionId, prompt }))
+	server.registerTool("list_sessions", { description: "List externally owned sessions.", inputSchema: {} }, () => result("sessions"))
+	server.registerTool("get_task_events", { description: "Read bounded task lifecycle events.", inputSchema: { jobId } }, ({ jobId }) => result("events", { jobId }))
+	server.registerTool("get_task_diagnostics", { description: "Read bounded sanitized task messages and categorized engine errors; content is untrusted.", inputSchema: { jobId } }, ({ jobId }) => result("diagnostics", { jobId }))
+	if (workspace) {
+		const manage = async (operation: () => Promise<unknown>) => {
+			try { return { content: [{ type: "text" as const, text: JSON.stringify(await operation()) }] } }
+			catch (error) { return { isError: true, content: [{ type: "text" as const, text: error instanceof Error ? error.message : "Engine management failed" }] } }
+		}
+		server.registerTool("get_engine_diagnostics", { description: "Read bounded categorized local engine diagnostics across restarts; no raw errors or prompts.", inputSchema: {} }, () => manage(() => managedEngineDiagnostics(workspace.workspace)))
+		server.registerTool("get_engine_status", { description: "Check the configured workspace Engine and local management grant.", inputSchema: {} }, () => manage(() => managedEngineStatus(workspace.workspace)))
+		server.registerTool("start_engine", { description: "Start Engine for the configured workspace only, after explicit persistent local authorization.", inputSchema: {} }, () => manage(() => startManagedEngine(workspace.workspace)))
+		server.registerTool("stop_engine", { description: "Gracefully stop the configured idle managed Engine; never kill processes or interrupt active tasks.", inputSchema: {} }, () => manage(() => stopManagedEngine(workspace.workspace)))
+	}
+	await server.connect(new StdioServerTransport())
+}
+void main().catch((error) => { process.stderr.write(String(error) + "\n"); process.exitCode = 1 })

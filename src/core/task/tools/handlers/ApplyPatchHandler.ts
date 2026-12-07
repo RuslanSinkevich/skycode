@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises"
-import * as vscode from "vscode"
+import { HostProvider } from "@/hosts/host-provider"
 import type { ToolUse } from "@core/assistant-message"
 import { resolveWorkspacePath } from "@core/workspace"
 import type { SkycodeSayTool } from "@shared/ExtensionMessage"
@@ -258,22 +258,22 @@ export class ApplyPatchHandler implements IFullyManagedTool {
 		 * For ADD/DELETE file operations: direct file system operations (not chunk-level diffs).
 		 */
 		private async prepareFileChangeWithNativeDiff(change: FileChange, path: string, taskId?: string): Promise<void> {
-				const uri = vscode.Uri.file(path);
+				const editor = HostProvider.editor;
 
 				switch (change.type) {
 						case PatchActionType.DELETE:
-								await vscode.workspace.fs.delete(uri);
+								await editor.deleteFile(path);
 								return;
 						case PatchActionType.ADD:
 								if (!change.newContent) { throw new DiffError(`Cannot create ${path} with no content`); }
-								await vscode.workspace.fs.writeFile(uri, Buffer.from(change.newContent));
+								await editor.writeFile(path, Buffer.from(change.newContent));
 								return;
 						case PatchActionType.UPDATE:
 								if (!change.newContent) { throw new DiffError(`UPDATE change for ${path} has no new content`); }
 								if (change.movePath) {
 										// Move = create new file + delete old. New file gets full content.
-										await vscode.workspace.fs.writeFile(vscode.Uri.file(change.movePath), Buffer.from(change.newContent));
-										await vscode.workspace.fs.delete(uri);
+										await editor.writeFile(change.movePath, Buffer.from(change.newContent));
+										await editor.deleteFile(path);
 										return;
 								}
 								break;

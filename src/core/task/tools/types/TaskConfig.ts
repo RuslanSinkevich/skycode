@@ -4,7 +4,7 @@ import type { SkycodeIgnoreController } from "@core/ignore/SkycodeIgnoreControll
 import type { CommandPermissionController } from "@core/permissions"
 import type { DiffViewProvider } from "@integrations/editor/DiffViewProvider"
 import type { BrowserSession } from "@services/browser/BrowserSession"
-import type { UrlContentFetcher } from "@services/browser/UrlContentFetcher"
+import type { UrlContentFetcher, UrlContentFetcherContext } from "@services/browser/UrlContentFetcher"
 import type { McpHub } from "@services/mcp/McpHub"
 import type { AutoApprovalSettings } from "@shared/AutoApprovalSettings"
 import type { BrowserSettings } from "@shared/BrowserSettings"
@@ -14,7 +14,6 @@ import type { SkycodeContent } from "@shared/messages/content"
 import type { Mode } from "@shared/storage/types"
 import type { SkycodeDefaultTool } from "@shared/tools"
 import type { SkycodeAskResponse } from "@shared/WebviewMessage"
-import * as vscode from "vscode"
 import { WorkspaceRootManager } from "@/core/workspace"
 import type { ContextManager } from "../../../context/context-management/ContextManager"
 import type { StateManager } from "../../../storage/StateManager"
@@ -39,7 +38,7 @@ export interface TaskConfig {
 	yoloModeToggled: boolean
 	vscodeTerminalExecutionMode: "vscodeTerminal" | "backgroundExec"
 	enableParallelToolCalling: boolean
-	context: vscode.ExtensionContext
+	context: UrlContentFetcherContext
 
 	// Multi-workspace support (optional for backward compatibility)
 	workspaceManager?: WorkspaceRootManager

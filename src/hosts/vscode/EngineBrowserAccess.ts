@@ -1,0 +1,117 @@
+import * as vscode from "vscode"
+import path from "node:path"
+import type { Controller } from "@/core/controller"
+import { startEngineServer } from "@/engine/EngineWebSocketServer"
+import { createVscodeExternalAgent } from "@/services/external-access/VscodeExternalAgent"
+
+export function registerEngineBrowserAccess(context: vscode.ExtensionContext, controller: Controller, legacyBusy: () => boolean) {
+	let server: Awaited<ReturnType<typeof startEngineServer>> | undefined
+	let starting = false
+	let revision = 0
+	const root = () => {
+		const folders = vscode.workspace.workspaceFolders
+		return folders?.length === 1 && folders[0].uri.scheme === "file" ? folders[0].uri.fsPath : undefined
+	}
+	const isBusy = () => starting || !!server
+	const stop = async () => {
+		revision++
+		const previous = server
+		server = undefined
+		await previous?.close()
+	}
+	const open = async () => {
+		if (starting || legacyBusy()) {
+			void vscode.window.showWarningMessage("Stop legacy external access before starting the Engine API.")
+			return
+		}
+		if (server) {
+			await vscode.env.openExternal(vscode.Uri.parse(server.url + "/#token=" + server.token))
+			return
+		}
+		const workspace = root()
+		if (vscode.env.remoteName || !vscode.workspace.isTrusted || !workspace) {
+			void vscode.window.showWarningMessage("Skycode Engine requires one trusted local workspace.")
+			return
+		}
+		const selected = await vscode.window.showWarningMessage(
+			"Enable Skycode Engine browser access?",
+			{
+				modal: true,
+				detail: "The loopback browser session can use the same controller, settings, files and tools as this window. Keep its token private. The optional MCP adapter uses a separate restricted token and requires local launch consent. Stop the Engine API to revoke access.",
+			},
+			"Browser only",
+			"Browser and MCP",
+		)
+		if (!selected || starting || server || legacyBusy() || !vscode.workspace.isTrusted || root() !== workspace) return
+		const version = revision
+		starting = true
+		const valid = () => version === revision && vscode.workspace.isTrusted && root() === workspace
+		try {
+			const launcher =
+				selected === "Browser and MCP"
+					? createVscodeExternalAgent(
+							controller,
+							workspace,
+							{
+								workspaceMatches: valid,
+								warn: (message) => {
+									void vscode.window.showWarningMessage(message)
+								},
+								confirm: async (message, detail) =>
+									(await vscode.window.showWarningMessage(message, { modal: true, detail }, "Start task")) ===
+									"Start task",
+							},
+							true,
+							false,
+							true,
+						)
+					: undefined
+			const started = await startEngineServer({
+				controller,
+				uiDirectory: path.join(context.extensionPath, "webview-ui", "build"),
+				agentLauncher: launcher,
+				agentDiscovery: launcher ? { workspace, host: "embedded" } : undefined,
+			})
+			if (!valid()) {
+				await started.close()
+				return
+			}
+			server = started
+			await vscode.env.openExternal(vscode.Uri.parse(started.url + "/#token=" + started.token))
+			if (started.agentToken) {
+				const action = await vscode.window.showInformationMessage(
+					"Skycode MCP access enabled.",
+					"Copy MCP environment",
+					"Stop",
+				)
+				if (server !== started) return
+				if (action === "Copy MCP environment")
+					await vscode.env.clipboard.writeText(
+						JSON.stringify({
+							SKYCODE_ENGINE_URL: started.websocketUrl,
+							SKYCODE_AGENT_TOKEN: started.agentToken,
+						}),
+					)
+				else if (action === "Stop") await stop()
+			}
+		} catch {
+			await stop()
+			void vscode.window.showErrorMessage("Skycode Engine API could not start.")
+		} finally {
+			starting = false
+		}
+	}
+	context.subscriptions.push(
+		vscode.commands.registerCommand("skycode.engine.openBrowser", open),
+		vscode.commands.registerCommand("skycode.engine.stop", stop),
+		vscode.workspace.onDidChangeWorkspaceFolders(() => {
+			void stop()
+		}),
+		{
+			dispose: () => {
+				void stop()
+			},
+		},
+	)
+	return { isBusy, stop }
+}

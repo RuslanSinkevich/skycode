@@ -11,7 +11,7 @@ import { SkycodeRulesToggles } from "@shared/skycode-rules"
 import { fileExistsAtPath, isDirectory, readDirectory } from "@utils/fs"
 import fs from "fs/promises"
 import path from "path"
-import { Controller } from "@/core/controller"
+import type { RuleStateHost } from "./rule-helpers"
 import { Logger } from "@/shared/services/Logger"
 import { parseYamlFrontmatter } from "./frontmatter"
 import { evaluateRuleConditionals, type RuleEvaluationContext } from "./rule-conditionals"
@@ -135,7 +135,7 @@ export const getLocalSkycodeRules = async (
 }
 
 export async function refreshSkycodeRulesToggles(
-	controller: Controller,
+	controller: RuleStateHost,
 	workingDirectory: string,
 ): Promise<{
 	globalToggles: SkycodeRulesToggles

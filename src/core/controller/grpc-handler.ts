@@ -216,11 +216,11 @@ export function getRequestRegistry(): GrpcRequestRegistry {
 function getHandler(serviceName: string, methodName: string): any {
 	// Get the service handler from the config
 	const serviceConfig = serviceHandlers[serviceName]
-	if (!serviceConfig) {
+	if (!Object.prototype.hasOwnProperty.call(serviceHandlers, serviceName) || !serviceConfig) {
 		throw new Error(`Unknown service: ${serviceName}`)
 	}
 	const handler = serviceConfig[methodName]
-	if (!handler) {
+	if (!Object.prototype.hasOwnProperty.call(serviceConfig, methodName) || typeof handler !== "function") {
 		throw new Error(`Unknown rpc: ${serviceName}.${methodName}`)
 	}
 	return handler

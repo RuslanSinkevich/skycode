@@ -21,7 +21,8 @@ import fs from "fs/promises"
 import open from "open"
 import pWaitFor from "p-wait-for"
 import * as path from "path"
-import * as vscode from "vscode"
+import { getHostConfiguration } from "@/hosts/host-settings"
+import type { StateStorageContext } from "../storage/utils/state-helpers"
 import { SkycodeEnv } from "@/config"
 import { HostProvider } from "@/hosts/host-provider"
 import { getSherpaLocalService } from "@/services/dictation/SherpaLocalService"
@@ -115,7 +116,7 @@ export class Controller {
 		return this.workspaceManager
 	}
 
-	constructor(readonly context: vscode.ExtensionContext) {
+	constructor(readonly context: StateStorageContext) {
 		PromptRegistry.getInstance() // Ensure prompts and tools are registered
 		HostProvider.get().logToChannel("SkycodeProvider instantiated")
 		this.stateManager = StateManager.get()
@@ -185,7 +186,7 @@ export class Controller {
 			await this.closeSession(session.id)
 		}
 		await this.clearTask()
-		this.mcpHub.dispose()
+		await this.mcpHub.dispose()
 
 		Logger.error("Controller disposed")
 	}
@@ -1153,13 +1154,11 @@ export class Controller {
 				}
 			})(),
 			// Skycode AI: Edit tools settings
-			validateSyntaxBeforeApply: vscode.workspace
-				.getConfiguration("skycode")
-				.get<boolean>("validateSyntaxBeforeApply", false),
-			blockOnSyntaxErrors: vscode.workspace.getConfiguration("skycode").get<boolean>("blockOnSyntaxErrors", false),
+			validateSyntaxBeforeApply: getHostConfiguration("skycode").get<boolean>("validateSyntaxBeforeApply", false),
+			blockOnSyntaxErrors: getHostConfiguration("skycode").get<boolean>("blockOnSyntaxErrors", false),
 			// Skycode AI: Codebase indexing config (read from VS Code settings)
 			indexingConfig: (() => {
-				const cfg = vscode.workspace.getConfiguration("skycode.indexing")
+				const cfg = getHostConfiguration("skycode.indexing")
 				return {
 					mode: cfg.get("mode", DEFAULT_INDEXING_CONFIG.mode) as IndexingMode,
 					localModel: cfg.get<LocalModelId>("localModel", DEFAULT_INDEXING_CONFIG.localModel),
@@ -1173,7 +1172,7 @@ export class Controller {
 			// allow-any-unicode-next-line
 			// Indexing progress — captured at start of function before any awaits (see top of getStateToPostToWebview)
 			indexingProgress: indexingProgressSnapshot,
-			indexingPromptDismissed: this.context.globalState.get<boolean>("skycode.indexingPromptDismissed", false),
+			indexingPromptDismissed: this.context.globalState.get<boolean>("skycode.indexingPromptDismissed") ?? false,
 			// Skycode AI: Pending changes for inline diffs
 			pendingChanges: this.getPendingChangesInfo(),
 			openAiCodexIsAuthenticated,
@@ -1298,6 +1297,15 @@ export class Controller {
 		} finally {
 			this.materializing.delete(session.id)
 		}
+	}
+
+	/** Conservative guard for locally managed standalone shutdown. */
+	hasActiveWork(): boolean {
+		return (
+			this.backgroundCommandRunning ||
+			this.materializing.size > 0 ||
+			this.getTabs([]).some((tab) => tab.status === "running" || tab.status === "queued" || tab.status === "awaiting")
+		)
 	}
 
 	/** [SKYCODE] Список вкладок для вебвью: статус выводится из задачи (см. session/tabs.ts). */

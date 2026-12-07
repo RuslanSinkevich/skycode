@@ -1,6 +1,6 @@
 import { machineId } from "node-machine-id"
 import { v4 as uuidv4 } from "uuid"
-import { ExtensionContext } from "vscode"
+import type { StateStorageContext } from "@/core/storage/utils/state-helpers"
 import { Logger } from "@/shared/services/Logger"
 
 /*
@@ -14,11 +14,11 @@ let _distinctId: string = ""
  */
 export const _GENERATED_MACHINE_ID_KEY = "skycode.generatedMachineId"
 
-export async function initializeDistinctId(context: ExtensionContext, uuid: () => string = uuidv4) {
+export async function initializeDistinctId(context: Pick<StateStorageContext, "globalState">, uuid: () => string = uuidv4, options: { localOnly?: boolean } = {}) {
 	// Try to read the ID from storage.
 	let distinctId = context.globalState.get<string>(_GENERATED_MACHINE_ID_KEY)
 
-	if (!distinctId) {
+	if (!distinctId && !options.localOnly) {
 		// Get the ID from the host environment.
 		distinctId = await getMachineId()
 	}
@@ -27,7 +27,7 @@ export async function initializeDistinctId(context: ExtensionContext, uuid: () =
 		Logger.warn("No machine ID found for telemetry, generating UUID")
 		// Add a prefix to the UUID so we can see in the telemetry how many clients are don't have a machine ID.
 		distinctId = "cl-" + uuid()
-		context.globalState.update(_GENERATED_MACHINE_ID_KEY, distinctId)
+		await context.globalState.update(_GENERATED_MACHINE_ID_KEY, distinctId)
 	}
 
 	setDistinctId(distinctId)

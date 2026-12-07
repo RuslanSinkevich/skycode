@@ -1,7 +1,7 @@
 import osModule from "node:os"
 import { getBackgroundShell, getShell, isWindowsPowerShell } from "@utils/shell"
 import osName from "os-name"
-import { getWorkspacePaths } from "@/hosts/vscode/hostbridge/workspace/getWorkspacePaths"
+import { HostProvider } from "@/hosts/host-provider"
 import { SystemPromptSection } from "../templates/placeholders"
 import { TemplateEngine } from "../templates/TemplateEngine"
 import type { PromptVariant, SystemPromptContext } from "../types"
@@ -29,7 +29,7 @@ function getEffectiveShell(context: SystemPromptContext): string {
 
 export async function getSystemEnv(context: SystemPromptContext, isTesting = false) {
 	const currentWorkDir = context.cwd || process.cwd()
-	const workspaces = (await getWorkspacePaths({}))?.paths || [currentWorkDir]
+	const workspaces = HostProvider.isInitialized() ? (await HostProvider.workspace.getWorkspacePaths({}))?.paths || [currentWorkDir] : [currentWorkDir]
 	return isTesting
 		? {
 				os: "macOS",
@@ -41,7 +41,7 @@ export async function getSystemEnv(context: SystemPromptContext, isTesting = fal
 				workspaces: ["/Users/tester/dev/project"],
 			}
 		: {
-				os: osName(),
+				os: process.platform === "win32" ? `Windows NT ${osModule.release()}` : osName(),
 				ide: context.ide,
 				shell: getEffectiveShell(context),
 				homeDir: osModule.homedir(),

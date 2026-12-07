@@ -1,6 +1,6 @@
 import { execa } from "execa"
 import { platform } from "os"
-import * as vscode from "vscode"
+import { isHostWindowFocused } from "@/hosts/host-settings"
 import { Logger } from "@/shared/services/Logger"
 
 let iconPath: string | undefined
@@ -85,7 +85,7 @@ export async function showSystemNotification(options: NotificationOptions): Prom
 	try {
 		// Skip system notifications when the window is focused —
 		// user already sees everything in the UI
-		if (vscode.window.state.focused) {
+		if (isHostWindowFocused()) {
 			return
 		}
 

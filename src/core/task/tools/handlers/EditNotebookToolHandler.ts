@@ -1,5 +1,5 @@
 import path from "node:path"
-import * as vscode from "vscode"
+import { HostProvider } from "@/hosts/host-provider"
 import type { ToolUse } from "@core/assistant-message"
 import { formatResponse } from "@core/prompts/responses"
 import { resolveWorkspacePath } from "@core/workspace"
@@ -173,7 +173,7 @@ export class EditNotebookToolHandler implements IFullyManagedTool {
 
 			if (fileExists) {
 				// Read existing notebook
-				const raw = await vscode.workspace.fs.readFile(vscode.Uri.file(absolutePath))
+				const raw = await HostProvider.editor.readFile(absolutePath)
 				const text = Buffer.from(raw).toString("utf-8")
 				try {
 					notebook = JSON.parse(text) as NotebookJSON
@@ -198,7 +198,7 @@ export class EditNotebookToolHandler implements IFullyManagedTool {
 				}
 				// Ensure directory exists
 				const dir = path.dirname(absolutePath)
-				await vscode.workspace.fs.createDirectory(vscode.Uri.file(dir))
+				await HostProvider.editor.createDirectory(dir)
 			}
 
 			let changeDescription: string
@@ -301,17 +301,10 @@ export class EditNotebookToolHandler implements IFullyManagedTool {
 
 			// --- Write notebook back ---
 			const output = JSON.stringify(notebook, null, 1) + "\n"
-			await vscode.workspace.fs.writeFile(vscode.Uri.file(absolutePath), Buffer.from(output))
+			await HostProvider.editor.writeFile(absolutePath, Buffer.from(output))
 
 			// --- Open notebook in editor ---
-			try {
-				const doc = await vscode.workspace.openNotebookDocument(vscode.Uri.file(absolutePath))
-				await vscode.window.showNotebookDocument(doc)
-			} catch {
-				// Fallback: open as regular text if notebook viewer unavailable
-				const doc = await vscode.workspace.openTextDocument(absolutePath)
-				await vscode.window.showTextDocument(doc)
-			}
+			await HostProvider.editor.showNotebook(absolutePath)
 
 			config.taskState.didEditFile = true
 			config.services.fileContextTracker.markFileAsEditedBySkycode(resolvedPath)

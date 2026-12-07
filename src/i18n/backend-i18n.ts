@@ -1,7 +1,7 @@
 /**
  * Backend i18n module for translating strings in Extension Host.
  *
- * Detects locale via vscode.env.language, defaults to "ru".
+ * Uses the explicit preferred language, defaults to "ru".
  *
  * Used for:
  * - showMessage notifications (native VS Code popups)
@@ -10,8 +10,6 @@
  * Supports interpolation: t("key", { error: "text" })
  * Substitution syntax: {{param_name}}
  */
-
-import * as vscode from "vscode"
 
 type Locale = "ru" | "en"
 const RUSSIAN_PREFERRED_LANGUAGE_PREFIX = "russian"
@@ -262,17 +260,10 @@ export function getBackendLocaleForPreferredLanguage(preferredLanguage: string):
 
 /**
  * Detects current locale.
- * Priority: explicit override → vscode.env.language → default "ru"
+ * Priority: explicit override → default "ru"
  */
 function getLocale(): Locale {
 	if (_overrideLocale) { return _overrideLocale }
-	try {
-		if (vscode.env.language.startsWith("ru")) {
-			return "ru"
-		}
-	} catch {
-		// ignore
-	}
 	return "ru"
 }
 

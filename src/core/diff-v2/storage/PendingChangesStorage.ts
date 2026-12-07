@@ -1,4 +1,7 @@
-import * as vscode from 'vscode';
+import { EventEmitter } from 'node:events';
+import type { DiffStateStorage } from './DiffStore';
+
+type PendingChangesContext = { readonly workspaceState: DiffStateStorage };
 import * as path from 'path';
 import { Logger } from "@/shared/services/Logger"
 
@@ -41,10 +44,20 @@ const STORAGE_KEY = 'skycode.pendingChanges.ui'; // Different key from StateStor
  */
 export class PendingChangesStorage {
   private static _instance: PendingChangesStorage | null = null;
-  private _context: vscode.ExtensionContext | null = null;
-  private _onDidChange = new vscode.EventEmitter<void>();
+  private _context: PendingChangesContext | null = null;
+  private readonly changes = new EventEmitter();
 
-  readonly onDidChange = this._onDidChange.event;
+  readonly onDidChange = (listener: () => unknown): { dispose(): void } => {
+    const wrapped = () => {
+      try {
+        void Promise.resolve(listener()).catch((error) => Logger.error('[PendingChangesStorage] Listener failed:', error));
+      } catch (error) {
+        Logger.error('[PendingChangesStorage] Listener failed:', error);
+      }
+    };
+    this.changes.on('change', wrapped);
+    return { dispose: () => { this.changes.off('change', wrapped); } };
+  };
 
   // In-memory cache + coalesced persist (same pattern as DiffStore)
   private _cache: StoredPendingChange[] | null = null;
@@ -71,7 +84,7 @@ export class PendingChangesStorage {
     this._changeScheduled = true;
     queueMicrotask(() => {
       this._changeScheduled = false;
-      this._onDidChange.fire();
+      this.changes.emit('change');
     });
   }
 
@@ -85,7 +98,7 @@ export class PendingChangesStorage {
   /**
    * Инициализация с контекстом расширения
    */
-  initialize(context: vscode.ExtensionContext): void {
+  initialize(context: PendingChangesContext): void {
     this._context = context;
     Logger.log('[PendingChangesStorage] Initialized (workspace-scoped)');
   }
@@ -200,7 +213,7 @@ export class PendingChangesStorage {
     this.ensureInitialized();
     this._cache = [];
     await this._context!.workspaceState.update(STORAGE_KEY, []);
-    this._onDidChange.fire();
+    this.changes.emit('change');
   }
 
   /**

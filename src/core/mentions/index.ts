@@ -10,7 +10,7 @@ import fs from "fs/promises"
 import { isBinaryFile } from "isbinaryfile"
 import * as path from "path"
 import { HostProvider } from "@/hosts/host-provider"
-import { getLatestTerminalOutput } from "@/hosts/vscode/terminal/get-latest-output"
+import { getHostTerminalOutput } from "@/hosts/host-settings"
 import { ShowMessageType } from "@/shared/proto/host/window"
 import { DiagnosticSeverity } from "@/shared/proto/index.skycode"
 import { Logger } from "@/shared/services/Logger"
@@ -254,7 +254,7 @@ export async function parseMentions(
 			}
 		} else if (mention === "terminal") {
 			try {
-				const terminalOutput = await getLatestTerminalOutput()
+				const terminalOutput = await getHostTerminalOutput()
 				parsedText += `\n\n<terminal_output>\n${terminalOutput}\n</terminal_output>`
 				// Track successful terminal mention
 			} catch (error) {

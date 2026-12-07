@@ -6,7 +6,7 @@
  * EventEmitter notifies UI of changes.
  */
 
-import * as vscode from 'vscode';
+import { EventEmitter } from 'node:events';
 import {
   ResponseGroup, ResponseGroupStatus,
   FileChangeRecord, FileChangeKind,
@@ -23,13 +23,32 @@ function generateUuid(): string {
   });
 }
 
-export class DiffStore implements vscode.Disposable {
+export interface DiffStateStorage {
+  get<T>(key: string, defaultValue: T): T;
+  update(key: string, value: unknown): PromiseLike<void>;
+}
+
+export class DiffStore {
   private static readonly RG_KEY = 'skycode.diff.v3.responseGroups';
   private static readonly FC_KEY = 'skycode.diff.v3.fileChanges';
   private static readonly HUNKS_KEY = 'skycode.diff.v3.hunks';
 
-  private readonly _onDidChange = new vscode.EventEmitter<DiffStoreEvent>();
-  readonly onDidChange = this._onDidChange.event;
+  private readonly changes = new EventEmitter();
+  readonly onDidChange = (listener: (event: DiffStoreEvent) => unknown): { dispose(): void } => {
+    const wrapped = (event: DiffStoreEvent) => {
+      try {
+        void Promise.resolve(listener(event)).catch((error) => Logger.error('[DiffStore] Listener failed:', error));
+      } catch (error) {
+        Logger.error('[DiffStore] Listener failed:', error);
+      }
+    };
+    this.changes.on('change', wrapped);
+    return { dispose: () => { this.changes.off('change', wrapped); } };
+  };
+
+  private fireChange(event: DiffStoreEvent): void {
+    this.changes.emit('change', event);
+  }
 
   // In-memory caches — avoid repeated JSON.parse from workspaceState on every read.
   // Writes mutate the cache immediately and schedule a single persist via queueMicrotask.
@@ -39,7 +58,7 @@ export class DiffStore implements vscode.Disposable {
   private readonly _dirtyKeys = new Set<string>();
   private _persistScheduled = false;
 
-  constructor(private readonly workspaceState: vscode.Memento) {}
+  constructor(private readonly workspaceState: DiffStateStorage) {}
 
   private schedulePersist(): void {
     if (this._persistScheduled) { return; }
@@ -133,7 +152,7 @@ export class DiffStore implements vscode.Disposable {
       if (status !== 'active') { all[idx].resolvedAt = Date.now(); }
       this._dirtyKeys.add(DiffStore.RG_KEY);
       this.schedulePersist();
-      this._onDidChange.fire({ type: 'responseGroupChanged', responseGroupId: id });
+      this.fireChange({ type: 'responseGroupChanged', responseGroupId: id });
     }
   }
 
@@ -219,7 +238,7 @@ export class DiffStore implements vscode.Disposable {
       this.updateResponseGroupStatus(params.responseGroupId, 'active');
     }
 
-    this._onDidChange.fire({ type: 'hunkAdded', hunk });
+    this.fireChange({ type: 'hunkAdded', hunk });
     return id;
   }
 
@@ -262,7 +281,7 @@ export class DiffStore implements vscode.Disposable {
       this._dirtyKeys.add(DiffStore.HUNKS_KEY);
       this.schedulePersist();
       if (status !== 'pending') {
-        this._onDidChange.fire({ type: 'hunkRemoved', hunkId: id, fsPath: hunk.fsPath });
+        this.fireChange({ type: 'hunkRemoved', hunkId: id, fsPath: hunk.fsPath });
       }
     }
   }
@@ -275,7 +294,7 @@ export class DiffStore implements vscode.Disposable {
       all[idx].currentEndLine = endLine;
       this._dirtyKeys.add(DiffStore.HUNKS_KEY);
       this.schedulePersist();
-      this._onDidChange.fire({
+      this.fireChange({
         type: 'hunkPositionChanged',
         hunkId: id,
         fsPath: all[idx].fsPath,
@@ -305,7 +324,7 @@ export class DiffStore implements vscode.Disposable {
 
     this._dirtyKeys.add(DiffStore.HUNKS_KEY);
     this.schedulePersist();
-    this._onDidChange.fire({ type: 'hunkUpdated', hunk: { ...hunk } });
+    this.fireChange({ type: 'hunkUpdated', hunk: { ...hunk } });
   }
 
   // ==================== Bulk ====================
@@ -318,7 +337,7 @@ export class DiffStore implements vscode.Disposable {
     this.workspaceState.update(DiffStore.FC_KEY, []);
     this.workspaceState.update(DiffStore.HUNKS_KEY, []);
     this._dirtyKeys.clear();
-    this._onDidChange.fire({ type: 'cleared' });
+    this.fireChange({ type: 'cleared' });
   }
 
   /**
@@ -375,6 +394,6 @@ export class DiffStore implements vscode.Disposable {
   }
 
   dispose(): void {
-    this._onDidChange.dispose();
+    this.changes.removeAllListeners('change');
   }
 }

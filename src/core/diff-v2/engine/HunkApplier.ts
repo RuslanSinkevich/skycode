@@ -8,7 +8,7 @@
  * - File-level operations (create/delete) for Phase 4
  */
 
-import * as vscode from 'vscode';
+import type { TaskEditorHost } from '@/hosts/task-editor-host';
 import * as fs from 'node:fs';
 import { DiffStore } from '../storage/DiffStore';
 import { FileSnapshotStorage } from '../storage/FileSnapshotStorage';
@@ -29,6 +29,7 @@ export class HunkApplier {
     private readonly snapshotStorage: FileSnapshotStorage,
     private readonly positionTracker: PositionTracker,
     private readonly editGuard: SystemEditGuard,
+    private readonly editor: TaskEditorHost,
   ) {}
 
   beginBatch(): void {
@@ -41,12 +42,7 @@ export class HunkApplier {
     this._dirtyDocs.clear();
     for (const fsPath of paths) {
       try {
-        const doc = vscode.workspace.textDocuments.find(
-          (d) => d.uri.fsPath.toLowerCase() === fsPath.toLowerCase(),
-        );
-        if (doc?.isDirty) {
-          await doc.save();
-        }
+        await this.editor.saveOpenDocumentIfDirty(fsPath);
       } catch (e) {
         Logger.error('[HunkApplier] endBatch save failed for', fsPath, e);
       }
@@ -242,7 +238,7 @@ export class HunkApplier {
     await this.snapshotStorage.saveSnapshot(responseGroupId, fileChangeId, content);
     this.store.setFileChangeSnapshotId(fileChangeId, `${responseGroupId}/${fileChangeId}`);
 
-    await vscode.workspace.fs.delete(vscode.Uri.file(fsPath));
+    await this.editor.deleteFile(fsPath);
 
     const lines = content.split('\n');
     const hunkId = this.store.createHunk({
@@ -265,41 +261,18 @@ export class HunkApplier {
 
   async readFile(fsPath: string): Promise<string> {
     try {
-      // Fast path: if doc is already loaded in memory, skip openTextDocument I/O
-      const cached = vscode.workspace.textDocuments.find(
-        (d) => d.uri.fsPath.toLowerCase() === fsPath.toLowerCase(),
-      );
-      const doc = cached ?? await vscode.workspace.openTextDocument(vscode.Uri.file(fsPath));
-      return doc.getText().replace(/\r\n/g, '\n');
+      const text = this.editor.getOpenDocumentText(fsPath) ?? await this.editor.readDocumentText(fsPath);
+      return text.replace(/\r\n/g, '\n');
     } catch {
       if (!fs.existsSync(fsPath)) { throw new Error(`File not found: ${fsPath}`); }
-      return fs.readFileSync(fsPath, 'utf-8').replace(/\r\n/g, '\n');
+      return new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(fsPath)).replace(/\r\n/g, '\n');
     }
   }
 
   async writeFile(fsPath: string, content: string): Promise<void> {
-    const uri = vscode.Uri.file(fsPath);
-
     await this.editGuard.withSystemEdit(async () => {
-      const openDoc = vscode.workspace.textDocuments.find(
-        (doc) => doc.uri.fsPath.toLowerCase() === uri.fsPath.toLowerCase(),
-      );
-
-      if (openDoc) {
-        const edit = new vscode.WorkspaceEdit();
-        const fullRange = new vscode.Range(
-          openDoc.positionAt(0),
-          openDoc.positionAt(openDoc.getText().length),
-        );
-        edit.replace(uri, fullRange, content);
-        await vscode.workspace.applyEdit(edit);
-        if (this._deferSave) {
-          this._dirtyDocs.add(fsPath);
-        } else {
-          await openDoc.save();
-        }
-      } else {
-        fs.writeFileSync(fsPath, content, 'utf-8');
+      if (await this.editor.writeDocumentText(fsPath, content, this._deferSave)) {
+        this._dirtyDocs.add(fsPath);
       }
     });
   }

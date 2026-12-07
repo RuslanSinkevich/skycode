@@ -15,3 +15,10 @@ Module.prototype.require = function (path: string) {
 
 // Required to have access to String.prototype.toPosix
 import "../utils/path"
+
+import { registerHostSettings } from "../hosts/host-settings"
+import * as vscodeMock from "./vscode-mock"
+registerHostSettings({
+	getConfiguration: (section) => vscodeMock.workspace.getConfiguration(section),
+	isWindowFocused: () => false,
+})

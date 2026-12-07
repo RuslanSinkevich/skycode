@@ -5,6 +5,7 @@ import * as path from 'path'
 import * as os from 'os'
 import * as vscode from 'vscode'
 import { DiffSystem } from '../DiffSystem'
+import { VscodeDiffHost } from '@/hosts/vscode/VscodeDiffHost'
 import { _addDocument, _clearDocuments, _getDocumentContent } from '@/test/vscode-mock'
 import { InMemoryMemento } from '@/test/test-helpers'
 
@@ -66,7 +67,7 @@ describe('DiffSystem.validateSyntax (integration)', () => {
     _clearDocuments()
     originalGetConfig = vscode.workspace.getConfiguration
     const ctx = makeContext()
-    system = new DiffSystem(ctx)
+    system = new DiffSystem(ctx, new VscodeDiffHost())
     await system.initialize(true)
   })
 

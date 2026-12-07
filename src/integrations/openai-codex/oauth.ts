@@ -1,7 +1,7 @@
 import * as crypto from "crypto"
 import * as http from "http"
 import { URL } from "url"
-import type { ExtensionContext } from "vscode"
+import type { StateStorageContext } from "@/core/storage/utils/state-helpers"
 import { z } from "zod"
 import { fetch } from "@/shared/net"
 import { Logger } from "@/shared/services/Logger"
@@ -335,7 +335,7 @@ export function isTokenExpired(credentials: OpenAiCodexCredentials): boolean {
  * OpenAiCodexOAuthManager - Handles OAuth flow and token management
  */
 export class OpenAiCodexOAuthManager {
-	private context: ExtensionContext | null = null
+	private context: Pick<StateStorageContext, "secrets"> | null = null
 	private credentials: OpenAiCodexCredentials | null = null
 	private refreshPromise: Promise<OpenAiCodexCredentials> | null = null
 	private pendingAuth: {
@@ -347,7 +347,7 @@ export class OpenAiCodexOAuthManager {
 	/**
 	 * Initialize the OAuth manager with VS Code extension context
 	 */
-	initialize(context: ExtensionContext): void {
+	initialize(context: Pick<StateStorageContext, "secrets">): void {
 		this.context = context
 	}
 

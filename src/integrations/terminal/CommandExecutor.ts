@@ -17,7 +17,6 @@ import { orchestrateCommandExecution } from "./CommandOrchestrator"
 import { resolveCommandTiming } from "./constants"
 import { StandaloneTerminalManager } from "./standalone/StandaloneTerminalManager"
 import { truncateOutput } from "./truncateOutput"
-import { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
 import type {
 	CommandExecutorCallbacks,
 	CommandExecutorConfig,
@@ -25,6 +24,17 @@ import type {
 	ShellIntegrationWarningTracker,
 	TerminalProcessResultPromise,
 } from "./types"
+
+type BackgroundTrackingManager = ITerminalManager & Pick<StandaloneTerminalManager,
+	"trackBackgroundCommand" | "hasActiveBackgroundCommands" | "getBackgroundCommandsSummary" |
+	"getBackgroundCommandStatus" | "getAllBackgroundCommands"
+>
+
+function supportsBackgroundTracking(manager: ITerminalManager): manager is BackgroundTrackingManager {
+	return "trackBackgroundCommand" in manager && "getAllBackgroundCommands" in manager &&
+		"hasActiveBackgroundCommands" in manager && "getBackgroundCommandsSummary" in manager &&
+		"getBackgroundCommandStatus" in manager
+}
 
 /**
  * CommandExecutor - Unified command executor for all terminal modes.
@@ -140,7 +150,7 @@ export class CommandExecutor {
 					const backgroundCmd = this.standaloneManager.trackBackgroundCommand(process, command, existingOutput)
 					return { id: backgroundCmd.id, logFilePath: backgroundCmd.logFilePath }
 				}
-				if (this.terminalManager instanceof VscodeTerminalManager) {
+				if (this.terminalManager !== this.standaloneManager && supportsBackgroundTracking(this.terminalManager)) {
 					const backgroundCmd = this.terminalManager.trackBackgroundCommand(process, command, existingOutput)
 					return { id: backgroundCmd.id, logFilePath: backgroundCmd.logFilePath }
 				}
@@ -228,7 +238,7 @@ export class CommandExecutor {
 		if (this.standaloneManager.hasActiveBackgroundCommands()) {
 			return true
 		}
-		if (this.terminalManager instanceof VscodeTerminalManager) {
+		if (this.terminalManager !== this.standaloneManager && supportsBackgroundTracking(this.terminalManager)) {
 			return this.terminalManager.hasActiveBackgroundCommands()
 		}
 		return false
@@ -244,7 +254,7 @@ export class CommandExecutor {
 		if (standaloneSummary) {
 			summaries.push(standaloneSummary)
 		}
-		if (this.terminalManager instanceof VscodeTerminalManager) {
+		if (this.terminalManager !== this.standaloneManager && supportsBackgroundTracking(this.terminalManager)) {
 			const vscodeSummary = this.terminalManager.getBackgroundCommandsSummary()
 			if (vscodeSummary) {
 				summaries.push(vscodeSummary)
@@ -271,7 +281,7 @@ export class CommandExecutor {
 			return this.standaloneManager.getBackgroundCommandStatus(id)
 		}
 		// VSCode manager
-		if (this.terminalManager instanceof VscodeTerminalManager) {
+		if (this.terminalManager !== this.standaloneManager && supportsBackgroundTracking(this.terminalManager)) {
 			return this.terminalManager.getBackgroundCommandStatus(id)
 		}
 		return undefined
@@ -297,7 +307,7 @@ export class CommandExecutor {
 				elapsedSeconds: Math.round((Date.now() - cmd.startTime) / 1000),
 			})
 		}
-		if (this.terminalManager instanceof VscodeTerminalManager) {
+		if (this.terminalManager !== this.standaloneManager && supportsBackgroundTracking(this.terminalManager)) {
 			for (const cmd of this.terminalManager.getAllBackgroundCommands()) {
 				all.push({
 					id: cmd.id,

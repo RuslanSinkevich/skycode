@@ -2,21 +2,21 @@ import path from "node:path"
 import { Controller } from "@core/controller/index"
 import axios from "axios"
 import { readFile } from "fs/promises"
-import * as vscode from "vscode"
+import type { StateStorageContext } from "@/core/storage/utils/state-helpers"
 import { HostProvider } from "@/hosts/host-provider"
 import { ShowMessageType } from "@/shared/proto/host/window"
 import { Logger } from "@/shared/services/Logger"
 import { getNonce } from "./getNonce"
 
-export abstract class WebviewProvider {
+export abstract class WebviewProvider<TContext extends StateStorageContext = StateStorageContext> {
 	private static instance: WebviewProvider | null = null
 	controller: Controller
 
-	constructor(readonly context: vscode.ExtensionContext) {
+	constructor(readonly context: TContext, controller?: Controller) {
 		WebviewProvider.instance = this
 
 		// Create controller with cache service
-		this.controller = new Controller(context)
+		this.controller = controller ?? new Controller(context)
 	}
 
 	async dispose() {

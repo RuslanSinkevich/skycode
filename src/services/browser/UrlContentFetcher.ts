@@ -2,16 +2,21 @@ import { BrowserSettings, DEFAULT_BROWSER_SETTINGS } from "@shared/BrowserSettin
 import * as cheerio from "cheerio"
 import { Browser, Page } from "puppeteer-core"
 import TurndownService from "turndown"
-import * as vscode from "vscode"
 import { assertSafeUrl } from "./urlSafety"
 import { ensureChromiumExists } from "./utils"
 
+export interface UrlContentFetcherContext {
+	readonly globalState: {
+		get<T>(key: string): T | undefined
+	}
+}
+
 export class UrlContentFetcher {
-	private context: vscode.ExtensionContext
+	private context: UrlContentFetcherContext
 	private browser?: Browser
 	private page?: Page
 
-	constructor(context: vscode.ExtensionContext) {
+	constructor(context: UrlContentFetcherContext) {
 		this.context = context
 	}
 
@@ -21,7 +26,7 @@ export class UrlContentFetcher {
 		}
 		const stats = await ensureChromiumExists()
 		// Read browser settings from globalState for custom args only
-		const browserSettings = this.context.globalState.get<BrowserSettings>("browserSettings", DEFAULT_BROWSER_SETTINGS)
+		const browserSettings = this.context.globalState.get<BrowserSettings>("browserSettings") ?? DEFAULT_BROWSER_SETTINGS
 		const customArgsStr = browserSettings.customArgs || ""
 		const customArgs = customArgsStr.trim() ? customArgsStr.split(/\s+/) : []
 		this.browser = await stats.puppeteer.launch({

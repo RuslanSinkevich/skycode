@@ -7,6 +7,7 @@ import {
 } from "@/hosts/host-provider"
 import { HostBridgeClientProvider } from "@/hosts/host-provider-types"
 import { vscodeHostBridgeClient } from "@/hosts/vscode/hostbridge/client/host-grpc-client"
+import { vscodeTaskEditorHost } from "@/hosts/vscode/VscodeTaskEditorHost"
 import { ITerminalManager } from "@/integrations/terminal/types"
 
 /**
@@ -39,5 +40,6 @@ export function setVscodeHostProviderMock(options?: {
 		options?.getBinaryLocation ?? (async (n: string) => `/mock/path/to/binary/${n}`),
 		options?.extensionFsPath ?? "/mock/path/to/extension",
 		options?.globalStorageFsPath ?? "/mock/path/to/globalstorage",
+		vscodeTaskEditorHost,
 	)
 }

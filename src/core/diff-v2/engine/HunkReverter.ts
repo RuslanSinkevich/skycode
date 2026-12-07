@@ -7,7 +7,7 @@
  * Supports bulk operations at file-level and response-group-level.
  */
 
-import * as vscode from 'vscode';
+import type { EditorTextPosition, TaskEditorHost } from '@/hosts/task-editor-host';
 import * as fs from 'node:fs';
 import { DiffStore } from '../storage/DiffStore';
 import { FileSnapshotStorage } from '../storage/FileSnapshotStorage';
@@ -21,6 +21,7 @@ export class HunkReverter {
     private readonly snapshotStorage: FileSnapshotStorage,
     private readonly positionTracker: PositionTracker,
     private readonly editGuard: SystemEditGuard,
+    private readonly editor: TaskEditorHost,
   ) {}
 
   // ==================== Single Hunk ====================
@@ -44,24 +45,26 @@ export class HunkReverter {
       throw new Error(`[HunkReverter] Hunk ${hunkId} is already ${hunk.status}`);
     }
 
-    const uri = vscode.Uri.file(hunk.fsPath);
-
-    let doc: vscode.TextDocument;
+    const fsPath = hunk.fsPath;
+    let text: string;
     try {
-      doc = await vscode.workspace.openTextDocument(uri);
-    } catch {
+      text = await this.editor.readDocumentText(fsPath);
+    } catch (error) {
+      if (fs.existsSync(fsPath)) { throw error; }
       Logger.warn(`[HunkReverter] File no longer exists, marking hunk as rejected: ${hunkId.slice(0, 8)} ${hunk.fsPath}`);
       this.store.updateHunkStatus(hunkId, 'rejected');
       this.updateParentStatuses(hunk.fileChangeId, hunk.responseGroupId);
       return;
     }
 
+    const lines = text.split(/\r\n|\n|\r/);
+
     // Pre-reject verification: check that file content at hunk position
     // matches what we expect (addedLines for addition/replacement, gap for deletion).
     // If mismatch — positions drifted, per-hunk edit would corrupt the file.
     // Fall back to snapshot restore for the entire file.
     if (hunk.type !== 'deletion') {
-      const mismatch = this.verifyHunkContent(doc, hunk);
+      const mismatch = this.verifyHunkContent(lines, hunk);
       if (mismatch) {
         Logger.warn(`[HunkReverter] Content mismatch for ${hunkId.slice(0, 8)}: ${mismatch}`);
         const restored = await this.fallbackSnapshotRestore(hunk.fsPath);
@@ -89,10 +92,10 @@ export class HunkReverter {
       `removedLines=${JSON.stringify(cleanLines.map(l => l.substring(0, 40)))}`);
 
     if (hunk.type === 'deletion') {
-      const insertPos = new vscode.Position(hunk.currentStartLine - 1, 0);
+      const insertPos = { line: hunk.currentStartLine - 1, character: 0 };
       const textToInsert = cleanLines.join(editEol) + editEol;
 
-      await this.applyEdit(uri, new vscode.Range(insertPos, insertPos), textToInsert);
+      await this.applyEdit(fsPath, insertPos, insertPos, textToInsert);
 
       this.positionTracker.recalculate(
         hunk.fsPath,
@@ -105,11 +108,10 @@ export class HunkReverter {
       const count = hunk.currentEndLine - hunk.currentStartLine;
 
       if (count > 0) {
-        const startPos = new vscode.Position(hunk.currentStartLine - 1, 0);
-        const endPos = new vscode.Position(hunk.currentStartLine - 1 + count, 0);
-        const deleteRange = new vscode.Range(startPos, endPos);
+        const startPos = { line: hunk.currentStartLine - 1, character: 0 };
+        const endPos = { line: hunk.currentStartLine - 1 + count, character: 0 };
 
-        await this.applyEdit(uri, deleteRange, '');
+        await this.applyEdit(fsPath, startPos, endPos, '');
 
         this.positionTracker.recalculate(
           hunk.fsPath,
@@ -121,22 +123,20 @@ export class HunkReverter {
       }
     } else if (hunk.type === 'replacement') {
       const actualAddedCount = hunk.currentEndLine - hunk.currentStartLine;
-      const startPos = new vscode.Position(hunk.currentStartLine - 1, 0);
+      const startPos = { line: hunk.currentStartLine - 1, character: 0 };
 
-      let endPos: vscode.Position;
-      if (hunk.currentStartLine - 1 + actualAddedCount >= doc.lineCount) {
-        endPos = doc.lineAt(doc.lineCount - 1).rangeIncludingLineBreak.end;
+      let endPos: EditorTextPosition;
+      if (hunk.currentStartLine - 1 + actualAddedCount >= lines.length) {
+        endPos = { line: lines.length - 1, character: lines[lines.length - 1].length };
       } else {
-        endPos = new vscode.Position(hunk.currentStartLine - 1 + actualAddedCount, 0);
+        endPos = { line: hunk.currentStartLine - 1 + actualAddedCount, character: 0 };
       }
-
-      const replaceRange = new vscode.Range(startPos, endPos);
       const replacement = cleanLines.join(editEol) + editEol;
 
       Logger.log(`[HunkReverter] replacement range: (${startPos.line},${startPos.character})-(${endPos.line},${endPos.character})`,
         `text=${JSON.stringify(replacement.substring(0, 60))}`);
 
-      await this.applyEdit(uri, replaceRange, replacement);
+      await this.applyEdit(fsPath, startPos, endPos, replacement);
 
       const delta = hunk.removedLines.length - actualAddedCount;
       if (delta !== 0) {
@@ -158,18 +158,18 @@ export class HunkReverter {
    * Verify that the file content at the hunk's position matches the hunk's addedLines.
    * Returns a mismatch description string, or null if content matches.
    */
-  private verifyHunkContent(doc: vscode.TextDocument, hunk: { currentStartLine: number; currentEndLine: number; addedLines: string[]; type: string }): string | null {
+  private verifyHunkContent(lines: string[], hunk: { currentStartLine: number; currentEndLine: number; addedLines: string[]; type: string }): string | null {
     const count = hunk.currentEndLine - hunk.currentStartLine;
     if (count <= 0) { return null; }
 
     const startIdx = hunk.currentStartLine - 1;
-    if (startIdx >= doc.lineCount) {
-      return `hunk starts at line ${hunk.currentStartLine} but file has only ${doc.lineCount} lines`;
+    if (startIdx >= lines.length) {
+      return `hunk starts at line ${hunk.currentStartLine} but file has only ${lines.length} lines`;
     }
 
     const fileLines: string[] = [];
-    for (let i = startIdx; i < startIdx + count && i < doc.lineCount; i++) {
-      fileLines.push(doc.lineAt(i).text);
+    for (let i = startIdx; i < startIdx + count && i < lines.length; i++) {
+      fileLines.push(lines[i]);
     }
 
     if (fileLines.length !== hunk.addedLines.length) {
@@ -201,17 +201,9 @@ export class HunkReverter {
     }
 
     Logger.log(`[HunkReverter] Falling back to baseline snapshot restore for ${fsPath} (messageTs=${snapshot.messageTs})`);
-    const uri = vscode.Uri.file(fsPath);
-
     await this.editGuard.withSystemEdit(async () => {
-      const doc = await vscode.workspace.openTextDocument(uri);
-      const edit = new vscode.WorkspaceEdit();
-      const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length));
-      edit.replace(uri, fullRange, snapshot.content);
-      const applied = await vscode.workspace.applyEdit(edit);
-      if (applied) {
-        await doc.save();
-      }
+      await this.editor.readDocumentText(fsPath);
+      await this.editor.writeDocumentText(fsPath, snapshot.content, false);
     });
 
     return true;
@@ -221,21 +213,9 @@ export class HunkReverter {
    * Apply a precise edit to the document model using workspace.applyEdit.
    * Preserves line endings, updates document model synchronously.
    */
-  private async applyEdit(uri: vscode.Uri, range: vscode.Range, newText: string): Promise<void> {
+  private async applyEdit(fsPath: string, start: EditorTextPosition, end: EditorTextPosition, newText: string): Promise<void> {
     await this.editGuard.withSystemEdit(async () => {
-      const edit = new vscode.WorkspaceEdit();
-      edit.replace(uri, range, newText);
-      const applied = await vscode.workspace.applyEdit(edit);
-
-      if (!applied) {
-        Logger.error(`[HunkReverter] applyEdit FAILED for ${uri.fsPath}`);
-        return;
-      }
-
-      const doc = vscode.workspace.textDocuments.find(
-        (d) => d.uri.fsPath.toLowerCase() === uri.fsPath.toLowerCase(),
-      );
-      if (doc) { await doc.save(); }
+      await this.editor.replaceDocumentRange(fsPath, start, end, newText);
     });
   }
 
@@ -336,7 +316,7 @@ export class HunkReverter {
     if (!fc || fc.kind !== 'created') { return; }
 
     try {
-      await vscode.workspace.fs.delete(vscode.Uri.file(fc.fsPath));
+      await this.editor.deleteFile(fc.fsPath);
     } catch (e) {
       Logger.warn('[HunkReverter] Failed to delete created file:', fc.fsPath, e);
     }
@@ -355,7 +335,7 @@ export class HunkReverter {
       if (parts.length === 2) {
         const content = this.snapshotStorage.getSnapshot(parts[0], parts[1]);
         if (content) {
-          await vscode.workspace.fs.writeFile(vscode.Uri.file(fc.fsPath), Buffer.from(content));
+          await this.editor.writeFile(fc.fsPath, Buffer.from(content));
         }
       }
     }
@@ -392,26 +372,4 @@ export class HunkReverter {
     }
   }
 
-  // ==================== File I/O (for file-level operations) ====================
-
-  private async writeFile(fsPath: string, content: string): Promise<void> {
-    const uri = vscode.Uri.file(fsPath);
-    await this.editGuard.withSystemEdit(async () => {
-      const openDoc = vscode.workspace.textDocuments.find(
-        (doc) => doc.uri.fsPath.toLowerCase() === uri.fsPath.toLowerCase(),
-      );
-      if (openDoc) {
-        const edit = new vscode.WorkspaceEdit();
-        const fullRange = new vscode.Range(
-          openDoc.positionAt(0),
-          openDoc.positionAt(openDoc.getText().length),
-        );
-        edit.replace(uri, fullRange, content);
-        await vscode.workspace.applyEdit(edit);
-        await openDoc.save();
-      } else {
-        fs.writeFileSync(fsPath, content, 'utf-8');
-      }
-    });
-  }
 }

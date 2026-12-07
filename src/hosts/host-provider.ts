@@ -1,12 +1,13 @@
-import { WebviewProvider } from "@/core/webview"
-import { CommentReviewController } from "@/integrations/editor/CommentReviewController"
-import { DiffViewProvider } from "@/integrations/editor/DiffViewProvider"
-import { ITerminalManager } from "@/integrations/terminal/types"
-import { HostBridgeClientProvider } from "./host-provider-types"
+import type { WebviewProvider } from "@/core/webview"
+import type { CommentReviewController } from "@/integrations/editor/CommentReviewController"
+import type { DiffViewProvider } from "@/integrations/editor/DiffViewProvider"
+import type { ITerminalManager } from "@/integrations/terminal/types"
+import type { HostBridgeClientProvider } from "./host-provider-types"
+import { nodeTaskEditorHost, type TaskEditorHost } from "./task-editor-host"
 /**
  * Singleton class that manages host-specific providers for dependency injection.
  *
- * Skycode runs only inside VS Code. All the host-specific classes and properties are contained in here. The
+ * Host-specific classes and properties are supplied at startup. The
  * rest of the codebase can use the host provider interface to access platform-specific
  * implementations in a platform-agnostic way.
  *
@@ -55,6 +56,7 @@ export class HostProvider {
 		getBinaryLocation: (name: string) => Promise<string>,
 		extensionFsPath: string,
 		globalStorageFsPath: string,
+		readonly taskEditor: TaskEditorHost,
 	) {
 		this.createWebviewProvider = createWebviewProvider
 		this.createDiffViewProvider = createDiffViewProvider
@@ -79,6 +81,7 @@ export class HostProvider {
 		getBinaryLocation: (name: string) => Promise<string>,
 		extensionFsPath: string,
 		globalStorageFsPath: string,
+		taskEditor: TaskEditorHost = nodeTaskEditorHost,
 	): HostProvider {
 		if (HostProvider.instance) {
 			throw new Error("Host provider has already been initialized.")
@@ -94,6 +97,7 @@ export class HostProvider {
 			getBinaryLocation,
 			extensionFsPath,
 			globalStorageFsPath,
+			taskEditor,
 		)
 		return HostProvider.instance
 	}
@@ -118,6 +122,10 @@ export class HostProvider {
 	 */
 	public static reset(): void {
 		HostProvider.instance = null
+	}
+
+	public static get editor(): TaskEditorHost {
+		return HostProvider.get().taskEditor
 	}
 
 	public static get workspace() {

@@ -45,6 +45,14 @@ describe("distinctId", () => {
 		expect(mockGlobalState.update.notCalled).to.be.true
 	})
 
+	it("uses a persisted random installation ID without probing the machine in standalone mode", async () => {
+		const machineIdStub = sandbox.stub(nodeMachineId, "machineId")
+		await initializeDistinctId(mockContext, mockUuidGenerator, { localOnly: true })
+		expect(getDistinctId()).to.equal(GENERATED_MACHINE_ID)
+		expect(machineIdStub.notCalled).to.be.true
+		expect(mockGlobalState.update.calledWith(_GENERATED_MACHINE_ID_KEY, GENERATED_MACHINE_ID)).to.be.true
+	})
+
 	it("should use the machine ID from node-machine-id", async () => {
 		// Mock node-machine-id to return a machine ID
 		const machineIdStub = sandbox.stub(nodeMachineId, "machineId").resolves(MOCK_MACHINE_ID)

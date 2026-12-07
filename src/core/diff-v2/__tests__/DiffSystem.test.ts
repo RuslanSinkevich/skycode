@@ -4,6 +4,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import { DiffSystem } from '../DiffSystem'
+import { VscodeDiffHost } from '@/hosts/vscode/VscodeDiffHost'
 import { _addDocument, _clearDocuments, _getDocumentContent, _setConfigOverride, _clearConfigOverrides } from '@/test/vscode-mock'
 import { InMemoryMemento } from '@/test/test-helpers'
 
@@ -31,7 +32,7 @@ describe('DiffSystem (integration)', () => {
   beforeEach(async () => {
     _clearDocuments()
     const ctx = makeContext()
-    system = new DiffSystem(ctx)
+    system = new DiffSystem(ctx, new VscodeDiffHost())
     await system.initialize(true) // clearOnStartup=true
   })
 

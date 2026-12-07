@@ -1,5 +1,5 @@
 import { Empty, StringRequest } from "@shared/proto/skycode/common"
-import { openVisualPanel } from "@/hosts/vscode/visualPanel"
+import { openHostVisual } from "@/hosts/host-settings"
 import { Logger } from "@/shared/services/Logger"
 import { Controller } from ".."
 
@@ -11,7 +11,7 @@ export async function openVisual(_controller: Controller, request: StringRequest
 	try {
 		const { title, html } = JSON.parse(request.value || "{}") as { title?: string; html?: string }
 		if (html) {
-			openVisualPanel(title || "Skycode", html)
+			openHostVisual(title || "Skycode", html)
 		}
 	} catch (error) {
 		Logger.error("[openVisual] Failed to open the visual:", error)

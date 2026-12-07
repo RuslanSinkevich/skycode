@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import type { Controller } from "../../core/controller"
 import type { Task } from "../../core/task"
+import { diagnosticMessages } from "../../engine/EngineDiagnostics"
 import { Logger } from "../../shared/services/Logger"
 import { deriveExternalAgentStatus } from "./agentStatus"
 import type { AgentApproval, ExternalAgentHandle, ExternalAgentLauncher } from "./ExternalAgentTasks"
@@ -24,6 +25,7 @@ export function createVscodeExternalAgent(
 	host: ExternalAgentHost,
 	requiresApproval = true,
 	delegatesApprovals = false,
+	sharesDiagnostics = false,
 ): ExternalAgentLauncher {
 	const workspaceMatches = () => host.workspaceMatches()
 	return async (prompt, signal) => {
@@ -38,7 +40,7 @@ export function createVscodeExternalAgent(
 		const consent = !requiresApproval || await host.confirm(
 			"Start a task requested by an external Skycode client?",
 			"Workspace: " + approvedRoot + "\nMode: " + expectedMode +
-				"\n\nThis task may read/edit files, execute commands and invoke hooks/MCP under your normal Skycode settings, including auto-approval. The client receives the final result. This is not a sandbox.\n\nRequested prompt:\n" + prompt,
+				"\n\nThis task may read/edit files, execute commands and invoke hooks/MCP under your normal Skycode settings, including auto-approval. The client receives the final result. This is not a sandbox.\n" + (sharesDiagnostics ? "The client also receives filtered assistant-visible progress and categorized engine warnings/errors. Filtering is best effort.\n" : "") + "\nRequested prompt:\n" + prompt,
 		)
 		if (!consent || signal.aborted || !workspaceMatches()) return undefined
 		const sessionId = "external_" + randomUUID()
@@ -112,6 +114,12 @@ export function createVscodeExternalAgent(
 							receipt = last.ts
 						}
 						return { ...state, progress: last ? { timestamp: last.ts, kind: last.type === "ask" ? last.ask ?? "ask" : last.say ?? "say" } : undefined }
+					},
+					diagnostics: () => {
+						if (!sharesDiagnostics || !workspaceMatches() || !owned()) return []
+						const all = ownedTask.messageStateHandler.getSkycodeMessages()
+						const offset = afterTs === undefined ? 1 : all.findIndex((m) => m.ts === afterTs) + 1
+						return offset > 0 ? diagnosticMessages(all.slice(offset)) : []
 					},
 					getApproval: () => pending()?.approval,
 					decideApproval: (id, decision) => {

@@ -3,7 +3,7 @@ import { SkycodeRulesToggles } from "@shared/skycode-rules"
 import { fileExistsAtPath, isDirectory, readDirectory } from "@utils/fs"
 import fs from "fs/promises"
 import * as path from "path"
-import { Controller } from "@/core/controller"
+import type { StateManager } from "@core/storage/StateManager"
 import { Logger } from "@/shared/services/Logger"
 import { parseYamlFrontmatter } from "./frontmatter"
 import { evaluateRuleConditionals, RuleEvaluationContext } from "./rule-conditionals"
@@ -329,11 +329,16 @@ export const createRuleFile = async (isGlobal: boolean, filename: string, cwd: s
 	}
 }
 
+/** State access required by rule and workflow helpers, independent of the editor host. */
+export interface RuleStateHost {
+	readonly stateManager: Pick<StateManager, "getGlobalSettingsKey" | "setGlobalState" | "getWorkspaceStateKey" | "setWorkspaceState">
+}
+
 /**
  * Delete a rule file or workflow file
  */
 export async function deleteRuleFile(
-	controller: Controller,
+	controller: RuleStateHost,
 	rulePath: string,
 	isGlobal: boolean,
 	type: string,

@@ -1,4 +1,4 @@
-import * as vscode from "vscode"
+import { updateHostConfiguration, withHostProgress } from "@/hosts/host-settings"
 import { buildApiHandler } from "@core/api"
 import { GIGAAM_MODEL_ID } from "@shared/DictationSettings"
 import { Empty } from "@shared/proto/skycode/common"
@@ -531,16 +531,11 @@ export async function updateSettings(controller: Controller, request: UpdateSett
 		}
 
 		// Skycode AI: syntax checks before applying edits (stored in VS Code configuration)
-		const skycodeConfig = vscode.workspace.getConfiguration("skycode")
 		if (request.validateSyntaxBeforeApply !== undefined) {
-			await skycodeConfig.update(
-				"validateSyntaxBeforeApply",
-				!!request.validateSyntaxBeforeApply,
-				vscode.ConfigurationTarget.Global,
-			)
+			await updateHostConfiguration("skycode", "validateSyntaxBeforeApply", !!request.validateSyntaxBeforeApply)
 		}
 		if (request.blockOnSyntaxErrors !== undefined) {
-			await skycodeConfig.update("blockOnSyntaxErrors", !!request.blockOnSyntaxErrors, vscode.ConfigurationTarget.Global)
+			await updateHostConfiguration("skycode", "blockOnSyntaxErrors", !!request.blockOnSyntaxErrors)
 		}
 
 		// Post updated state to webview
@@ -554,35 +549,28 @@ export async function updateSettings(controller: Controller, request: UpdateSett
 }
 
 function preloadChromiumIfNeeded(): void {
-	vscode.window.withProgress(
-		{
-			location: vscode.ProgressLocation.Notification,
-			title: "Chromium",
-			cancellable: false,
-		},
-		async (progress) => {
-			try {
-				progress.report({ message: "Downloading... 0%", increment: 0 })
-				const { ensureChromiumExists } = await import("@/services/browser/utils")
-				let lastPercent = 0
-				await ensureChromiumExists((percent) => {
-					const increment = percent - lastPercent
-					lastPercent = percent
-					if (percent < 100) {
-						progress.report({ message: `Downloading... ${percent}%`, increment })
-					} else {
-						progress.report({ message: "Extracting...", increment })
-					}
-				})
-				progress.report({ message: "Ready!", increment: 0 })
-				Logger.info("Chromium preloaded successfully for web tools")
-			} catch (error) {
-				Logger.error("Failed to preload Chromium:", error)
-				await HostProvider.window.showMessage({
-					type: ShowMessageType.ERROR,
-					message: `Failed to download Chromium: ${(error as Error).message}`,
-				})
-			}
-		},
-	)
+	void withHostProgress("Chromium", async (progress) => {
+		try {
+			progress.report({ message: "Downloading... 0%", increment: 0 })
+			const { ensureChromiumExists } = await import("@/services/browser/utils")
+			let lastPercent = 0
+			await ensureChromiumExists((percent) => {
+				const increment = percent - lastPercent
+				lastPercent = percent
+				if (percent < 100) {
+					progress.report({ message: `Downloading... ${percent}%`, increment })
+				} else {
+					progress.report({ message: "Extracting...", increment })
+				}
+			})
+			progress.report({ message: "Ready!", increment: 0 })
+			Logger.info("Chromium preloaded successfully for web tools")
+		} catch (error) {
+			Logger.error("Failed to preload Chromium:", error)
+			await HostProvider.window.showMessage({
+				type: ShowMessageType.ERROR,
+				message: `Failed to download Chromium: ${(error as Error).message}`,
+			})
+		}
+	})
 }

@@ -88,6 +88,8 @@ export class McpHub {
 	// [SKYCODE] Подписчики на уведомления по id (taskId): несколько задач получают уведомления одновременно
 	private notificationListeners = new Map<string, (serverName: string, level: string, message: string) => void>()
 
+	private readonly startup: Promise<void>
+
 	constructor(
 		getMcpServersPath: () => Promise<string>,
 		getSettingsDirectoryPath: () => Promise<string>,
@@ -97,8 +99,9 @@ export class McpHub {
 		this.getSettingsDirectoryPath = getSettingsDirectoryPath
 		this.clientVersion = clientVersion
 		this.mcpOAuthManager = new McpOAuthManager()
-		this.watchMcpSettingsFile()
-		this.initializeMcpServers()
+		this.startup = this.watchMcpSettingsFile().then(() => this.initializeMcpServers()).catch((error) => {
+			Logger.error("MCP startup failed:", error)
+		})
 	}
 
 	getServers(): McpServer[] {
@@ -1334,6 +1337,7 @@ export class McpHub {
 	}
 
 	async dispose(): Promise<void> {
+		await this.startup
 		// [SKYCODE-PERF] Cancel all pending flag-clear timers so they don't fire after dispose.
 		for (const t of this.settingsFlagClearTimers) {
 			clearTimeout(t)

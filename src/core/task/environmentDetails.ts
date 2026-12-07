@@ -1,5 +1,4 @@
 
-import * as vscode from "vscode"
 import * as path from "path"
 import pWaitFor from "p-wait-for"
 import { getContextWindowInfo } from "@core/context/context-management/context-window-utils"
@@ -224,16 +223,11 @@ export async function buildEnvironmentDetails(
 
 	let userTerminalsDetails = ""
 	try {
-		const allVscodeTerminals = vscode.window.terminals
-		const userTerminals = allVscodeTerminals.filter((t) => {
-			const creationOptions = t.creationOptions as vscode.TerminalOptions | undefined
-			return !creationOptions?.env?.SKYCODE_ACTIVE
-		})
+		const userTerminals = HostProvider.editor.listUserTerminals()
 		if (userTerminals.length > 0) {
 			userTerminalsDetails += "\n\n# User Terminals"
 			for (const terminal of userTerminals) {
-				const name = terminal.name || "Terminal"
-				const cwd = (terminal as any).shellIntegration?.cwd?.fsPath
+				const { name, cwd } = terminal
 				const cwdInfo = cwd ? ` (cwd: ${path.relative(ctx.cwd, cwd) || "."})` : ""
 				userTerminalsDetails += `\n- ${name}${cwdInfo}`
 			}

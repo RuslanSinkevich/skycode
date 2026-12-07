@@ -197,7 +197,35 @@ const sherpaWorkerConfig = {
 	plugins: [aliasResolverPlugin, esbuildProblemMatcherPlugin],
 }
 
+const engineConfig = {
+	...baseConfig,
+	entryPoints: ["src/engine/EngineCli.ts"],
+	outfile: `${destDir}/engine.js`,
+	external: ["onnxruntime-node"],
+	plugins: [aliasResolverPlugin, esbuildProblemMatcherPlugin],
+}
+
+const engineMcpConfig = {
+	...baseConfig,
+	entryPoints: ["src/engine/mcp-cli.ts"],
+	outfile: `${destDir}/engine-mcp.js`,
+	plugins: [aliasResolverPlugin, esbuildProblemMatcherPlugin],
+}
+
 async function main() {
+	const mcpCtx = await esbuild.context(engineMcpConfig)
+	if (watch) await mcpCtx.watch()
+	else {
+		try { await mcpCtx.rebuild() }
+		finally { await mcpCtx.dispose() }
+	}
+	// The standalone bundle must not resolve a VS Code runtime import.
+	const engineCtx = await esbuild.context(engineConfig)
+	if (watch) await engineCtx.watch()
+	else {
+		try { await engineCtx.rebuild() }
+		finally { await engineCtx.dispose() }
+	}
 	// Build main extension
 	const extensionCtx = await esbuild.context(extensionConfig)
 

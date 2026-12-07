@@ -1,5 +1,5 @@
 import * as path from "path"
-import * as vscode from "vscode"
+import { HostProvider } from "@/hosts/host-provider"
 import type { ToolUse } from "@core/assistant-message"
 import { formatResponse } from "@core/prompts/responses"
 import { resolveWorkspacePath } from "@core/workspace"
@@ -95,11 +95,11 @@ export class ReadFileToolHandler implements IFullyManagedTool {
 
 		// Try reading from editor buffer first (includes unsaved changes).
 		// textDocuments only contains text files — binary (PDF, DOCX, images) won't be here.
-		const openDoc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath.toLowerCase() === absolutePath.toLowerCase())
+		const openText = HostProvider.editor.getOpenDocumentText(absolutePath)
 		let text: string
 		let hasImage = false
-		if (openDoc) {
-			text = openDoc.getText()
+		if (openText !== undefined) {
+			text = openText
 		} else {
 			// Fall back to full disk pipeline (binary formats, encoding detection, etc.)
 			const supportsImages = config.api.getModel().info.supportsImages ?? false
@@ -108,7 +108,7 @@ export class ReadFileToolHandler implements IFullyManagedTool {
 				fileContent = await extractFileContent(absolutePath, supportsImages)
 			} catch (error) {
 				// [SKYCODE] Мягкие подсказки при ошибках: похожие файлы / это папка
-				const hint = await buildReadErrorHint(error, absolutePath)
+				const hint = await buildReadErrorHint(error, absolutePath, config.cwd)
 				if (hint) {
 					return formatResponse.toolError(hint)
 				}
@@ -168,7 +168,7 @@ export class ReadFileToolHandler implements IFullyManagedTool {
 }
 
 /** [SKYCODE] Текст подсказки для ошибки чтения (файл не найден / папка) или undefined */
-async function buildReadErrorHint(error: unknown, absolutePath: string): Promise<string | undefined> {
+async function buildReadErrorHint(error: unknown, absolutePath: string, cwd: string): Promise<string | undefined> {
 	const message = error instanceof Error ? error.message : String(error)
 	if (/EISDIR/.test(message)) {
 		return "This is a directory. Use list_files to see its contents."
@@ -180,21 +180,9 @@ async function buildReadErrorHint(error: unknown, absolutePath: string): Promise
 	try {
 		const base = path.basename(absolutePath)
 		if (base && !/[{}[\]*?]/.test(base)) {
-			const cts = new vscode.CancellationTokenSource()
-			const timer = setTimeout(() => cts.cancel(), 3000)
-			try {
-				const found = await vscode.workspace.findFiles(
-					`**/${base}`,
-					"{**/node_modules/**,**/bin/**,**/obj/**,**/.git/**}",
-					5,
-					cts.token,
-				)
-				if (found.length > 0) {
-					result += `\nDid you mean: ${found.map((u) => vscode.workspace.asRelativePath(u, false)).join(", ")}?`
-				}
-			} finally {
-				clearTimeout(timer)
-				cts.dispose()
+			const found = await HostProvider.editor.findSimilarFiles(base, cwd)
+			if (found.length > 0) {
+				result += `\nDid you mean: ${found.join(", ")}?`
 			}
 		}
 	} catch {

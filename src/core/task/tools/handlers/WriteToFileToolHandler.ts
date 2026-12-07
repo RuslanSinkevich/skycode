@@ -1,5 +1,5 @@
 import path from "node:path"
-import * as vscode from "vscode"
+import { HostProvider } from "@/hosts/host-provider"
 import * as diff from "diff"
 import type { ToolUse } from "@core/assistant-message"
 import { closestMatchHint } from "@core/assistant-message/closestMatch"
@@ -159,8 +159,7 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
         let originalContent = "";
         if (fileExists) {
             // Read from editor buffer (includes unsaved changes) rather than disk
-            const doc = await vscode.workspace.openTextDocument(absolutePath);
-            originalContent = doc.getText();
+            originalContent = await HostProvider.editor.readDocumentText(absolutePath);
         }
 
         let newContent = "";
@@ -271,8 +270,8 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
                     // New file — create empty, then addLines for full green diff
                     isNewFileCreation = true;
                     const dir = path.dirname(absolutePath);
-                    await vscode.workspace.fs.createDirectory(vscode.Uri.file(dir));
-                    await vscode.workspace.fs.writeFile(vscode.Uri.file(absolutePath), Buffer.from(""));
+                    await HostProvider.editor.createDirectory(dir);
+                    await HostProvider.editor.writeFile(absolutePath, Buffer.from(""));
 
                     const newLines = newContent.split('\n');
                     await diffSystem.addLines(absolutePath, 0, newLines, config.taskId);
@@ -294,7 +293,7 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
 
             // Load document into memory (for WorkspaceEdit) but don't show it.
             // User opens the file by clicking the diff card in chat (Cursor-like behavior).
-            await vscode.workspace.openTextDocument(absolutePath);
+            await HostProvider.editor.readDocumentText(absolutePath);
 
         } catch (diffError) {
             const errorMessage = diffError instanceof Error ? diffError.message : String(diffError);
@@ -321,8 +320,7 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
 
         // 3.5. No-op detection: if file didn't actually change, tell the model
         if (fileExists && appliedBlocks.length === 0) {
-            const postEditDoc = await vscode.workspace.openTextDocument(absolutePath);
-            const postEditContent = postEditDoc.getText();
+            const postEditContent = await HostProvider.editor.readDocumentText(absolutePath);
             if (postEditContent === originalContent) {
                 Logger.log(`[WriteToFile] No-op detected: file unchanged after ${block.name}`);
                 config.taskState.consecutiveMistakeCount++;
@@ -342,8 +340,7 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
         // If no appliedBlocks yet, compute diff preview
         if (appliedBlocks.length === 0 && fileExists && originalContent) {
             // Re-read the file to get the ACTUAL current content (after DiffSystem edits)
-            const currentDoc = await vscode.workspace.openTextDocument(absolutePath);
-            const currentContent = currentDoc.getText();
+            const currentContent = await HostProvider.editor.readDocumentText(absolutePath);
             if (currentContent !== originalContent) {
                 appliedBlocks = this.computeDiffBlocks(originalContent, currentContent);
             }
@@ -828,7 +825,7 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
 				return { error: `Syntax Error: Deleting this block would break the code.\n\n${errorMessage}` };
 			}
 			// Fallback: write directly
-			await vscode.workspace.fs.writeFile(vscode.Uri.file(absolutePath), Buffer.from(newContent));
+			await HostProvider.editor.writeFile(absolutePath, Buffer.from(newContent));
 		}
 
 		return { newContent };
@@ -944,7 +941,7 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
 				return { error: `Syntax Error: This change would break the code.\n\n${errorMessage}` };
 			}
 			// Fallback: write directly
-			await vscode.workspace.fs.writeFile(vscode.Uri.file(absolutePath), Buffer.from(newContent));
+			await HostProvider.editor.writeFile(absolutePath, Buffer.from(newContent));
 		}
 
 		return { newContent };

@@ -1,6 +1,6 @@
 import { userInfo } from "os"
 import * as path from "path"
-import * as vscode from "vscode"
+import { getHostConfiguration } from "@/hosts/host-settings"
 
 const SHELL_PATHS = {
 	// Windows paths
@@ -47,7 +47,7 @@ type LinuxTerminalProfiles = Record<string, LinuxTerminalProfile>
 
 function getWindowsTerminalConfig() {
 	try {
-		const config = vscode.workspace.getConfiguration("terminal.integrated")
+		const config = getHostConfiguration("terminal.integrated")
 		const defaultProfileName = config.get<string>("defaultProfile.windows")
 		const profiles = config.get<WindowsTerminalProfiles>("profiles.windows") || {}
 		return { defaultProfileName, profiles }
@@ -58,7 +58,7 @@ function getWindowsTerminalConfig() {
 
 function getMacTerminalConfig() {
 	try {
-		const config = vscode.workspace.getConfiguration("terminal.integrated")
+		const config = getHostConfiguration("terminal.integrated")
 		const defaultProfileName = config.get<string>("defaultProfile.osx")
 		const profiles = config.get<MacTerminalProfiles>("profiles.osx") || {}
 		return { defaultProfileName, profiles }
@@ -69,7 +69,7 @@ function getMacTerminalConfig() {
 
 function getLinuxTerminalConfig() {
 	try {
-		const config = vscode.workspace.getConfiguration("terminal.integrated")
+		const config = getHostConfiguration("terminal.integrated")
 		const defaultProfileName = config.get<string>("defaultProfile.linux")
 		const profiles = config.get<LinuxTerminalProfiles>("profiles.linux") || {}
 		return { defaultProfileName, profiles }

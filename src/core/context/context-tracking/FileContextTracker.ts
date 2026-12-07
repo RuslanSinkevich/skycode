@@ -1,12 +1,15 @@
 import { getTaskMetadata, readTaskHistoryFromState, saveTaskMetadata } from "@core/storage/disk"
+import type { StateManager } from "@core/storage/StateManager"
 import type { SkycodeMessage } from "@shared/ExtensionMessage"
 import chokidar, { FSWatcher } from "chokidar"
 import * as path from "path"
-import * as vscode from "vscode"
-import { Controller } from "@/core/controller"
 import { Logger } from "@/shared/services/Logger"
 import { getCwd } from "@/utils/path"
 import type { FileMetadataEntry } from "./ContextTrackerTypes"
+
+export interface FileContextTrackerHost {
+	readonly stateManager: Pick<StateManager, "getWorkspaceStateKey" | "setWorkspaceState">
+}
 
 // This class is responsible for tracking file operations that may result in stale context.
 // If a user modifies a file outside of Skycode, the context may become stale and need to be updated.
@@ -23,7 +26,7 @@ If a file is modified outside of Skycode, we detect and track this change to pre
 This is used when restoring a task (non-git "checkpoint" restore), and mid-task.
 */
 export class FileContextTracker {
-	private controller: Controller
+	private host: FileContextTrackerHost
 	readonly taskId: string
 
 	// File tracking and watching
@@ -31,8 +34,8 @@ export class FileContextTracker {
 	private recentlyModifiedFiles = new Set<string>()
 	private recentlyEditedBySkycode = new Set<string>()
 
-	constructor(controller: Controller, taskId: string) {
-		this.controller = controller
+	constructor(host: FileContextTrackerHost, taskId: string) {
+		this.host = host
 		this.taskId = taskId
 	}
 
@@ -238,7 +241,7 @@ export class FileContextTracker {
 			const key = `pendingFileContextWarning_${this.taskId}`
 			// NOTE: Using 'as any' because dynamic keys like pendingFileContextWarning_${taskId}
 			// are legitimate workspace state keys but don't fit the strict LocalStateKey type system
-			this.controller.stateManager.setWorkspaceState(key as any, files)
+			this.host.stateManager.setWorkspaceState(key as any, files)
 		} catch (error) {
 			Logger.error("Error storing pending file context warning:", error)
 		}
@@ -250,7 +253,7 @@ export class FileContextTracker {
 	async retrievePendingFileContextWarning(): Promise<string[] | undefined> {
 		try {
 			const key = `pendingFileContextWarning_${this.taskId}`
-			const files = this.controller.stateManager.getWorkspaceStateKey(key as any) as string[]
+			const files = this.host.stateManager.getWorkspaceStateKey(key as any) as string[]
 			return files
 		} catch (error) {
 			Logger.error("Error retrieving pending file context warning:", error)
@@ -265,7 +268,7 @@ export class FileContextTracker {
 		try {
 			const files = await this.retrievePendingFileContextWarning()
 			if (files) {
-				this.controller.stateManager.setWorkspaceState(`pendingFileContextWarning_${this.taskId}` as any, undefined)
+				this.host.stateManager.setWorkspaceState(`pendingFileContextWarning_${this.taskId}` as any, undefined)
 				return files
 			}
 		} catch (error) {
@@ -278,7 +281,12 @@ export class FileContextTracker {
 	 * Static method to clean up orphaned pending file context warnings at startup
 	 * This removes warnings for tasks that may no longer exist
 	 */
-	static async cleanupOrphanedWarnings(context: vscode.ExtensionContext): Promise<void> {
+	static async cleanupOrphanedWarnings(context: {
+		readonly workspaceState: {
+			keys(): readonly string[]
+			update(key: string, value: undefined): PromiseLike<void>
+		}
+	}): Promise<void> {
 		const startTime = Date.now()
 		try {
 			const taskHistory = await readTaskHistoryFromState()

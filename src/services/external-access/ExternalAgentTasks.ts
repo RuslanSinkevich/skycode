@@ -18,10 +18,12 @@ export interface AgentApproval {
 	reason: string
 	detail?: string
 }
+export interface AgentDiagnosticMessage { ts: number; kind: string; text: string }
 export interface ExternalAgentHandle {
 	sessionId: string
 	taskId: string
 	snapshot(): AgentSnapshot
+	diagnostics?(): AgentDiagnosticMessage[]
 	cancel(): Promise<void>
 	getApproval?(): AgentApproval | undefined
 	decideApproval?(id: string, decision: "approve" | "reject"): boolean
@@ -70,6 +72,7 @@ export class ExternalAgentTasks {
 	private quarantine?: ExternalAgentHandle
 	private readonly sessions = new Map<string, SessionReceipt>()
 	private readonly events = new Map<string, AgentEvent[]>()
+	private readonly diagnosticMessages = new Map<string, AgentDiagnosticMessage[]>()
 	private readonly lastProgress = new Map<string, number>()
 	private closed = false
 
@@ -79,6 +82,7 @@ export class ExternalAgentTasks {
 		private readonly pollMs = DEFAULT_POLL_MS,
 		private readonly requiresApproval = true,
 		private readonly cleanupTimeoutMs = 5000,
+		private readonly captureDiagnostics = false,
 	) {}
 
 	get busy(): boolean {
@@ -111,6 +115,11 @@ export class ExternalAgentTasks {
 		return this.events.get(id)?.map((event) => ({ ...event }))
 	}
 
+	getDiagnostics(id: string): AgentDiagnosticMessage[] | undefined {
+		if (!this.captureDiagnostics || !this.jobs.has(id)) return undefined
+		return this.diagnosticMessages.get(id)?.map((message) => ({ ...message })) ?? []
+	}
+
 	private record(job: ExternalAgentJob, progress?: AgentSnapshot["progress"]): void {
 		const events = this.events.get(job.id)
 		if (!events) return
@@ -133,6 +142,7 @@ export class ExternalAgentTasks {
 			this.jobs.delete(oldest.value)
 			this.events.delete(oldest.value)
 			this.lastProgress.delete(oldest.value)
+			this.diagnosticMessages.delete(oldest.value)
 		}
 		const job: ExternalAgentJob = { id: randomUUID(), status: this.requiresApproval ? "awaiting_launch_approval" : "queued", createdAt: Date.now() }
 		const active: ActiveJob = { job, controller: new AbortController() }
@@ -193,6 +203,9 @@ export class ExternalAgentTasks {
 			job.taskId = handle.taskId
 			while (!signal.aborted) {
 				const snapshot = handle.snapshot()
+				if (this.captureDiagnostics && handle.diagnostics) {
+					try { this.diagnosticMessages.set(job.id, handle.diagnostics().slice(-32)) } catch { /* Observation is best effort. */ }
+				}
 				job.status = snapshot.status
 				job.awaiting = snapshot.awaiting
 				job.error = snapshot.error
@@ -263,5 +276,6 @@ export class ExternalAgentTasks {
 		this.sessions.clear()
 		this.events.clear()
 		this.lastProgress.clear()
+		this.diagnosticMessages.clear()
 	}
 }

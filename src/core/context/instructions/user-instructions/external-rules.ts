@@ -11,14 +11,14 @@ import { SkycodeRulesToggles } from "@shared/skycode-rules"
 import { fileExistsAtPath, isDirectory } from "@utils/fs"
 import fs from "fs/promises"
 import path from "path"
-import { Controller } from "@/core/controller"
+import type { RuleStateHost } from "./rule-helpers"
 import { Logger } from "@/shared/services/Logger"
 
 /**
  * Refreshes the toggles for windsurf, cursor, and agents rules
  */
 export async function refreshExternalRulesToggles(
-	controller: Controller,
+	controller: RuleStateHost,
 	workingDirectory: string,
 ): Promise<{
 	windsurfLocalToggles: SkycodeRulesToggles

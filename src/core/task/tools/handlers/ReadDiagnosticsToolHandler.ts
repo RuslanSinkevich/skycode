@@ -1,7 +1,7 @@
 import * as path from "path"
 import type { ToolUse } from "@core/assistant-message"
 import { SkycodeDefaultTool } from "@/shared/tools"
-import { getDiagnostics } from "@/hosts/vscode/hostbridge/workspace/getDiagnostics"
+import { HostProvider } from "@/hosts/host-provider"
 import { diagnosticsToProblemsString } from "@/integrations/diagnostics"
 import { DiagnosticSeverity, FileDiagnostics } from "@/shared/proto/index.skycode"
 import type { ToolResponse } from "../../index"
@@ -47,7 +47,7 @@ export class ReadDiagnosticsToolHandler implements IFullyManagedTool {
 		config.taskState.consecutiveMistakeCount = 0
 
 		// Get all diagnostics from VS Code
-		const response = await getDiagnostics({})
+		const response = await HostProvider.workspace.getDiagnostics({})
 		let fileDiagnostics = response.fileDiagnostics || []
 
 		// Filter by paths if specified

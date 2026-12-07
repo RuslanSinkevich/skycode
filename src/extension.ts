@@ -6,10 +6,13 @@ import { createHash, randomUUID } from "node:crypto"
 import { lstat, mkdir, realpath, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { ExternalAccessServer } from "./services/external-access/ExternalAccessServer"
+import { registerEngineBrowserAccess } from "./hosts/vscode/EngineBrowserAccess"
 import { createVscodeExternalAgent } from "./services/external-access/VscodeExternalAgent"
-import { buildApiHandler } from "./core/api"
+import { buildApiHandler, registerVsCodeLmProvider } from "./core/api"
+import { VsCodeLmHandler } from "./core/api/providers/vscode-lm"
 // Legacy: import { NativeDiffManager } from "./core/diff/NativeDiffManager"
 import { initDiffSystem } from "./core/diff-v2"
+import { VscodeDiffHost } from "./hosts/vscode/VscodeDiffHost"
 import { getPendingChangesStorage } from "./core/diff-v2/storage/PendingChangesStorage"
 import { DIFF_VIEW_URI_SCHEME } from "@hosts/vscode/VscodeDiffViewProvider"
 import * as vscode from "vscode"
@@ -25,6 +28,10 @@ import "./utils/path" // necessary to have access to String.prototype.toPosix
 import path from "node:path"
 import type { ExtensionContext } from "vscode"
 import { HostProvider } from "@/hosts/host-provider"
+import { registerHostSettings } from "@/hosts/host-settings"
+import { getLatestTerminalOutput } from "@/hosts/vscode/terminal/get-latest-output"
+import { openVisualPanel } from "@/hosts/vscode/visualPanel"
+import { registerVsCodeModelList } from "@/core/controller/models/getVsCodeLmModels"
 import { vscodeHostBridgeClient } from "@/hosts/vscode/hostbridge/client/host-grpc-client"
 import { readTextFromClipboard, writeTextToClipboard } from "@/utils/env"
 import { initialize, tearDown } from "./common"
@@ -49,6 +56,7 @@ import {
 } from "./hosts/vscode/review/VscodeCommentReviewController"
 import { VscodeTerminalManager } from "./hosts/vscode/terminal/VscodeTerminalManager"
 import { VscodeDiffViewProvider } from "./hosts/vscode/VscodeDiffViewProvider"
+import { vscodeTaskEditorHost } from "./hosts/vscode/VscodeTaskEditorHost"
 import { VscodeWebviewProvider } from "./hosts/vscode/VscodeWebviewProvider"
 import { ExtensionRegistryInfo } from "./registry"
 import { SkycodeTempManager } from "./services/temp"
@@ -68,6 +76,16 @@ https://github.com/microsoft/vscode-webview-ui-toolkit-samples/tree/main/framewo
 // This method is called when your extension is activated
 // Your extension is activated the very first time the command is executed
 export async function activate(context: vscode.ExtensionContext) {
+	registerHostSettings({
+		getConfiguration: (section) => vscode.workspace.getConfiguration(section),
+		isWindowFocused: () => vscode.window.state.focused,
+		getLatestTerminalOutput,
+		openVisual: openVisualPanel,
+		updateConfiguration: (section, key, value) => vscode.workspace.getConfiguration(section).update(key, value, vscode.ConfigurationTarget.Global),
+		withProgress: (title, task) => vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: false }, task),
+	})
+	registerVsCodeModelList(() => vscode.lm.selectChatModels({}))
+	registerVsCodeLmProvider((options) => new VsCodeLmHandler(options))
 	migrateLegacyStorage(context.globalStorageUri.fsPath, context.extension.id)
 	setupHostProvider(context)
 	setNotificationIconPath(path.join(context.extensionPath, "assets", "icons", "icon.png"))
@@ -146,6 +164,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	}
 	const accessMode = (mode: string): AccessMode => mode === "Enable full access" ? "full" : mode === "Enable trusted agent" ? "trusted" : mode === "Enable agent" ? "confirm" : mode === "Enable analysis" ? "analysis" : "metadata"
 	let starting = false
+	const engineBrowserAccess = registerEngineBrowserAccess(context, webview.controller, () => starting || externalAccess.status().running || externalAccess.status().busy)
 	let connection: { port: number; token: string; mode: string; paired?: boolean } | undefined
 	const publishConnection = async (root: string, current: NonNullable<typeof connection>, valid: () => boolean) => {
 		// Public Skycode discovery contract, independent of any external client.
@@ -239,7 +258,7 @@ export async function activate(context: vscode.ExtensionContext) {
 		}
 	}
 	const startExternalAccess = async (requestedMode?: string, requestedPort?: number, requestedAutoConnect = false, automatic = false) => {
-			if (starting || externalAccess.status().running || externalAccess.status().busy) return
+			if (starting || engineBrowserAccess.isBusy() || externalAccess.status().running || externalAccess.status().busy) return
 			if (automatic) {
 				const saved = preference()
 				if (!saved?.autoConnect || (saved.mode !== "trusted" && saved.mode !== "confirm") ||
@@ -494,7 +513,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	// Disk reads and git watchers can be slow on cold start; they must not block
 	// resolving the Skycode view.
-	initDiffSystem(context, false)
+	initDiffSystem(context, false, new VscodeDiffHost())
 		.then(() => {
 			Logger.log("[Skycode] DiffSystem V2 initialized successfully (cleared old diffs)")
 			context.subscriptions.push(
@@ -1117,6 +1136,7 @@ function setupHostProvider(context: ExtensionContext) {
 		getBinaryLocation,
 		context.extensionUri.fsPath,
 		context.globalStorageUri.fsPath,
+		vscodeTaskEditorHost,
 	)
 }
 
