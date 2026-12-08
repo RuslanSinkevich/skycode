@@ -69,6 +69,7 @@ export function createVscodeExternalAgent(
 			const makeHandle = (afterTs?: number, jobSignal = signal): ExternalAgentHandle => {
 				let receipt: number | undefined
 				let recoveryUsed = false
+				const diagnosticSince = afterTs === undefined ? 0 : afterTs + 1
 				const owned = () => controller.sessionManager.get(sessionId)?.task === ownedTask
 				const pending = () => {
 					if (!workspaceMatches() || !owned() || settled || ownedTask.taskState.abort || ownedTask.taskState.abandoned ||
@@ -128,6 +129,7 @@ export function createVscodeExternalAgent(
 									text: "[RECOVERY] Your last reply did not explicitly finish the assigned task. Continue the original task using the necessary permitted tools, or call attempt_completion with your verified result or a clear blocker. Do not merely announce an action. Do not bypass permissions.",
 								})
 								if (resumed) {
+									ownedTask.taskState.toolDiagnostics.record("recovery", "text-only-nudge", { request: ownedTask.taskState.apiRequestCount, mistakes: ownedTask.taskState.consecutiveMistakeCount })
 									recoveryUsed = true
 									afterTs = last.ts
 								}
@@ -148,7 +150,10 @@ export function createVscodeExternalAgent(
 						if (!sharesDiagnostics || !workspaceMatches() || !owned()) return []
 						const all = ownedTask.messageStateHandler.getSkycodeMessages()
 						const offset = afterTs === undefined ? 1 : all.findIndex((m) => m.ts === afterTs) + 1
-						return offset > 0 ? diagnosticMessages(all.slice(offset)) : []
+						if (offset <= 0) return []
+						const observations = ownedTask.taskState.toolDiagnostics.snapshot(diagnosticSince).slice(-24)
+						const prose = diagnosticMessages(all.slice(offset)).slice(-(32 - observations.length))
+						return [...prose, ...observations].sort((a, b) => a.ts - b.ts)
 					},
 					getApproval: () => pending()?.approval,
 					decideApproval: (id, decision) => {

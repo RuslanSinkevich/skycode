@@ -21,7 +21,8 @@ import { formatResponse } from "../prompts/responses"
 import { StateManager } from "../storage/StateManager"
 import { WorkspaceRootManager } from "../workspace"
 import { registerToolCall, repeatNote } from "./toolCallSignature"
-import { ToolRecoveryTracker } from "./toolRecovery"
+import { ERROR_PREFIX, ToolRecoveryTracker } from "./toolRecovery"
+import type { DiagnosticFields } from "./toolDiagnostics"
 import { t } from "@/i18n/backend-i18n"
 import { ToolResponse } from "."
 import { MessageStateHandler } from "./message-state"
@@ -74,6 +75,10 @@ export class ToolExecutor {
 	private coordinator: ToolExecutorCoordinator
 	private diffSystem: DiffSystem | null
 	private readonly toolRecovery = new ToolRecoveryTracker()
+
+	private diagnosticFields(block: ToolUse): DiagnosticFields {
+		return { tool: block.name, protocol: block.isNativeToolCall ? "native" : "xml", request: this.taskState.apiRequestCount, mistakes: this.taskState.consecutiveMistakeCount }
+	}
 
 	// Auto-approval methods using the AutoApprove class
 	private shouldAutoApproveTool(toolName: SkycodeDefaultTool): boolean | [boolean, boolean] | [boolean, boolean, boolean] {
@@ -209,6 +214,7 @@ export class ToolExecutor {
 				checkBackgroundCommand: this.checkBackgroundCommand,
 				updateFCListFromToolResponse: this.updateFCListFromToolResponse,
 				sayAndCreateMissingParamError: async (toolName, paramName, relPath) => {
+					this.taskState.toolDiagnostics.record("validation", "missing-param", { ...this.diagnosticFields(block), param: paramName })
 					const original = await this.sayAndCreateMissingParamError(toolName, paramName, relPath)
 					// Native tool calls have a mapped protocol call ID; do not teach those models XML.
 					const nativeId = block.call_id && this.taskState.toolUseIdMap.get(block.call_id)
@@ -320,6 +326,7 @@ export class ToolExecutor {
 			return
 		}
 
+		this.taskState.toolDiagnostics.record("execution", "exception", this.diagnosticFields(block))
 		const errorString = `Error ${action}: ${error.message}`
 
 		// Try to say the error, but don't fail if task was aborted in the meantime
@@ -368,7 +375,11 @@ export class ToolExecutor {
 
 	private pushToolResult = (content: ToolResponse, block: ToolUse) => {
 		if (!block.partial && typeof content === "string") {
-			content = this.toolRecovery.enrich(content, block.name, block.params.path || block.params.absolutePath || "", this.stateManager.getGlobalSettingsKey("lightweightMode"))
+			content = this.toolRecovery.enrich(content, block.name, block.params.path || block.params.absolutePath || "", this.stateManager.getGlobalSettingsKey("lightweightMode"), (kind, count) => {
+				const fields = { ...this.diagnosticFields(block), repeat: count }
+				this.taskState.toolDiagnostics.record("validation", kind, fields)
+				this.taskState.toolDiagnostics.record("recovery", count >= 2 ? "repeated-error" : "hint-added", fields)
+			})
 		}
 		// [SKYCODE] Этап 2 подрезки: крупный результат получает метку [ctx:rN], по ней модель может его освободить
 		if (typeof content === "string" && this.stateManager.getGlobalSettingsKey("contextTrim") === "auto") {
@@ -381,7 +392,11 @@ export class ToolExecutor {
 				content = `${label}\n${content}`
 			}
 		}
-		// Use the ToolResultUtils to properly format and push the tool result
+		// Observe result delivery to the conversation, not a claim that the provider received it.
+		const before = this.taskState.userMessageContent.length
+		if (!block.partial && block.isNativeToolCall && !this.taskState.toolUseIdMap.get(block.call_id || "")) {
+			this.taskState.toolDiagnostics.record("delivery", "native-id-unmapped", this.diagnosticFields(block))
+		}
 		ToolResultUtils.pushToolResult(
 			content,
 			block,
@@ -390,6 +405,9 @@ export class ToolExecutor {
 			this.coordinator,
 			this.taskState.toolUseIdMap,
 		)
+		if (!block.partial && this.taskState.userMessageContent.length === before) {
+			this.taskState.toolDiagnostics.record("delivery", "result-not-appended", this.diagnosticFields(block))
+		}
 		// Mark that a tool has been used (only matters when parallel tool calling is disabled)
 		if (!this.isParallelToolCallingEnabled()) {
 			this.taskState.didAlreadyUseTool = true
@@ -488,6 +506,7 @@ export class ToolExecutor {
 		if (!this.coordinator.has(block.name)) {
 			if (block.partial || this.taskState.abort) return true
 			this.taskState.consecutiveMistakeCount++
+			this.taskState.toolDiagnostics.record("validation", "unknown-tool", this.diagnosticFields(block))
 			const error = `Unknown or unavailable tool: ${block.name}. Choose a tool from the current tool definitions.`
 			this.pushToolResult(formatResponse.toolError(error), block)
 			await this.say("error", t("task.unknownTool", { tool: block.name }))
@@ -502,12 +521,14 @@ export class ToolExecutor {
 				const reason = block.partial
 					? "Tool was interrupted and not executed due to user rejecting a previous tool."
 					: "Skipping tool due to user rejecting a previous tool."
+				if (!block.partial) this.taskState.toolDiagnostics.record("execution", "skipped-previous-rejection", this.diagnosticFields(block))
 				this.createToolRejectionMessage(block, reason)
 				return true
 			}
 
 			// Check if a tool has already been used in this message (only enforced when parallel tool calling is disabled)
 			if (!this.isParallelToolCallingEnabled() && this.taskState.didAlreadyUseTool) {
+				if (!block.partial) this.taskState.toolDiagnostics.record("execution", "skipped-parallel", this.diagnosticFields(block))
 				this.taskState.userMessageContent.push({
 					type: "text",
 					text: formatResponse.toolAlreadyUsed(block.name),
@@ -527,6 +548,7 @@ export class ToolExecutor {
 				// allow-any-unicode-next-line
 				const errorMessage = `Tool is not available in ASK MODE. This mode is read-only. Use only tools permitted in the current mode.`
 				await this.removeLastPartialMessageIfExistsWithType("say", "error")
+				this.taskState.toolDiagnostics.record("validation", "mode-restricted", this.diagnosticFields(block))
 				await this.say("error", t("task.askRestricted", { tool: block.name }))
 				if (!block.partial) {
 					this.pushToolResult(formatResponse.toolError(errorMessage), block)
@@ -545,6 +567,7 @@ export class ToolExecutor {
 				// allow-any-unicode-next-line
 				const errorMessage = `Tool is not available in CHAT MODE. This mode is read-only. Use only tools permitted in the current mode.`
 				await this.removeLastPartialMessageIfExistsWithType("say", "error")
+				this.taskState.toolDiagnostics.record("validation", "mode-restricted", this.diagnosticFields(block))
 				await this.say("error", t("task.chatRestricted", { tool: block.name }))
 				if (!block.partial) {
 					this.pushToolResult(formatResponse.toolError(errorMessage), block)
@@ -562,6 +585,7 @@ export class ToolExecutor {
 				this.taskState.consecutiveMistakeCount++
 				const errorMessage = `Tool '${block.name}' is not available in lightweight mode. Use replace_text with path, query, replace; delete_block with path, query; or write_to_file only for a new file. Use the current tool definitions, not the blocked tool.`
 				await this.removeLastPartialMessageIfExistsWithType("say", "error")
+				this.taskState.toolDiagnostics.record("validation", "mode-restricted", this.diagnosticFields(block))
 				await this.say("error", t("task.lightweightRestricted", { tool: block.name }))
 				if (!block.partial) {
 					this.pushToolResult(formatResponse.toolError(errorMessage), block)
@@ -579,6 +603,7 @@ export class ToolExecutor {
 				if (block.partial) return true
 				const errorMessage = `Tool '${block.name}' is not available in PLAN MODE. This tool is restricted to ACT MODE for file modifications. Only use tools available for PLAN MODE when in that mode.`
 				await this.removeLastPartialMessageIfExistsWithType("say", "error")
+				this.taskState.toolDiagnostics.record("validation", "mode-restricted", this.diagnosticFields(block))
 				await this.say("error", t("task.planRestricted", { tool: block.name }))
 				// Only push the final error message when the streaming is done.
 				if (!block.partial) {
@@ -603,6 +628,7 @@ export class ToolExecutor {
 
 			// [SKYCODE] Мягкая заметка при точном повторе вызова (инструмент всё равно выполнен)
 			if (registerToolCall(this.taskState.recentToolCallSignatures, block.name, block.params)) {
+				this.taskState.toolDiagnostics.record("recovery", "repeated-call", this.diagnosticFields(block))
 				this.taskState.userMessageContent.push({ type: "text", text: repeatNote(block.name) })
 			}
 
@@ -885,6 +911,7 @@ export class ToolExecutor {
 			// Execute the actual tool
 			toolResult = await this.coordinator.execute(config, block)
 			toolWasExecuted = true
+			this.taskState.toolDiagnostics.record("execution", typeof toolResult === "string" && toolResult.startsWith(ERROR_PREFIX) ? "result-error" : "completed", this.diagnosticFields(block))
 			this.pushToolResult(toolResult, block)
 
 			// Track the last executed tool for consecutive call detection (used by act_mode_respond)

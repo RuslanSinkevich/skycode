@@ -2,6 +2,7 @@ import { Anthropic } from "@anthropic-ai/sdk"
 import { AssistantMessageContent } from "@core/assistant-message"
 import type { ReadFileCacheEntry } from "./tools/handlers/readFileSlicing"
 import type { HookExecution } from "./types/HookExecution"
+import { ToolDiagnostics } from "./toolDiagnostics"
 
 export class TaskState {
 	// Streaming flags
@@ -40,6 +41,9 @@ export class TaskState {
 	didAlreadyUseTool = false
 	didEditFile: boolean = false
 	lastToolName: string = "" // Track last tool used for consecutive call detection
+
+	// Task-local diagnostics, not part of persisted conversation or model context.
+	readonly toolDiagnostics = new ToolDiagnostics()
 
 	// Error tracking
 	consecutiveMistakeCount: number = 0

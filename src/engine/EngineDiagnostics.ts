@@ -27,6 +27,12 @@ function classifyRipgrepFailure(text: string): string | undefined {
 
 /** Never export raw provider errors, tool payloads, file contents or request bodies. */
 export function classifyDiagnostic(text: string): string {
+	// A stream may end normally yet contain no usable assistant output. This is an observation,
+	// not proof that the model rather than the provider adapter caused it.
+	if (text.startsWith("Invalid API Response: The provider returned an empty or unparsable response.") ||
+		text === "No assistant message was received. Would you like to retry the request?") {
+		return "Response ended without usable assistant output"
+	}
 	if (/EPERM|EBUSY|EACCES/.test(text) && /rename/i.test(text)) return "Filesystem rename denied or busy (atomic write)"
 	if (/reading ['"]ts['"]/.test(text)) return "TypeError: cannot read timestamp of undefined message"
 	const ripgrep = classifyRipgrepFailure(text)
@@ -60,9 +66,18 @@ export function diagnosticMessages(messages: readonly { ts: number; type: string
 		if (!message.text || message.partial) continue
 		const kind = message.type === "say" ? message.say : message.ask
 		if (kind === "error" || kind === "error_retry" || kind === "api_req_failed") {
-			result.push({ ts: message.ts, kind, text: classifyDiagnostic(message.text) })
+			let detail = message.text
+			if (kind === "error_retry") {
+				try {
+					const retry: unknown = JSON.parse(detail)
+					if (retry && typeof retry === "object" && "errorMessage" in retry && typeof retry.errorMessage === "string") {
+						detail = retry.errorMessage
+					}
+				} catch { /* Old messages may contain plain text. */ }
+			}
+			result.push({ ts: message.ts, kind, text: classifyDiagnostic(detail) })
 		} else if (message.type === "say" && kind === "text") {
-			result.push({ ts: message.ts, kind, text: sanitizeDiagnosticText(message.text) })
+			result.push({ ts: message.ts, kind, text: sanitizeDiagnosticText(message.text.replaceAll("[TOOL_DIAGNOSTIC]", "[assistant diagnostic claim]")) })
 		}
 	}
 	return result.slice(-MAX_MESSAGES)

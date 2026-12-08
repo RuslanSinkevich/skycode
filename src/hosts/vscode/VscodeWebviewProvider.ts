@@ -7,6 +7,7 @@ import { ExtensionRegistryInfo } from "@/registry"
 import type { ExtensionMessage } from "@/shared/ExtensionMessage"
 import { Logger } from "@/shared/services/Logger"
 import { WebviewMessage } from "@/shared/WebviewMessage"
+import { createEngineSettingsStatusReader } from "./EngineSettingsStatus"
 
 /**
  * Allowlist of `skycode.indexing.*` keys the webview can modify.
@@ -34,6 +35,14 @@ export class VscodeWebviewProvider extends WebviewProvider<vscode.ExtensionConte
 
 	private webview?: vscode.WebviewView
 	private disposables: vscode.Disposable[] = []
+	private readonly readEngineSettingsStatus = createEngineSettingsStatusReader()
+
+	private localEngineWorkspace(): string | undefined {
+		const folders = vscode.workspace.workspaceFolders
+		return !vscode.env.remoteName && vscode.workspace.isTrusted && folders?.length === 1 && folders[0].uri.scheme === "file"
+			? folders[0].uri.fsPath
+			: undefined
+	}
 
 	override getWebviewUrl(path: string) {
 		if (!this.webview) {
@@ -255,8 +264,13 @@ export class VscodeWebviewProvider extends WebviewProvider<vscode.ExtensionConte
 						default:
 							return
 					}
-					const state = await vscode.commands.executeCommand("skycode.externalAccess.status")
-					await this.webview?.webview.postMessage({ type: "externalAccessState", state })
+					const workspace = this.localEngineWorkspace()
+					const view = this.webview
+					const engine = await this.readEngineSettingsStatus(workspace)
+					const state = await vscode.commands.executeCommand<Record<string, unknown>>("skycode.externalAccess.status")
+					if (view === this.webview && workspace === this.localEngineWorkspace()) {
+						await view?.webview.postMessage({ type: "externalAccessState", state: { ...state, engine } })
+					}
 				} catch {
 					await this.webview?.webview.postMessage({ type: "externalAccessState", state: { error: true } })
 				}

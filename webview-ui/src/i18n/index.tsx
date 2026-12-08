@@ -2,6 +2,7 @@ import { createContext, type FC, type ReactNode, useCallback, useContext, useMem
 import { updateSetting } from "@/components/settings/utils/settingsHandlers"
 import en from "./locales/en.json"
 import ru from "./locales/ru.json"
+import engine from "./locales/engine.json"
 import type { Locale, TranslationDictionary } from "./types"
 
 const STORAGE_KEY = "skycode.interfaceLanguage"
@@ -16,8 +17,8 @@ const LOCALE_TO_PREFERRED_LANGUAGE: Record<Locale, string> = {
 }
 
 const dictionaries: Record<Locale, TranslationDictionary> = {
-	ru,
-	en,
+	ru: { ...ru, ...engine.ru },
+	en: { ...en, ...engine.en },
 }
 
 interface I18nContextValue {

@@ -22,6 +22,15 @@ describe("Engine diagnostics", () => {
 		assert.equal(classifyDiagnostic("EPERM rename C:/private/state.json"), "Filesystem rename denied or busy (atomic write)")
 		assert.equal(classifyDiagnostic("unrecognized raw response"), "Other error (raw details withheld)")
 	})
+	it("distinguishes an ended empty response from a transport failure without assigning blame", () => {
+		const reason = "No assistant message was received. Would you like to retry the request?"
+		const label = "Response ended without usable assistant output"
+		assert.equal(classifyDiagnostic("Invalid API Response: The provider returned an empty or unparsable response. (Request ID: private-id)"), label)
+		assert.deepEqual(diagnosticMessages([{
+			ts: 10, type: "say", say: "error_retry", text: JSON.stringify({ attempt: 1, errorMessage: reason, extra: "private data" }),
+		}]), [{ ts: 10, kind: "error_retry", text: label }])
+		assert.equal(classifyDiagnostic("ECONNRESET"), "Network connection failed")
+	})
 	it("distinguishes missing ripgrep from incomplete search and timeouts", () => {
 		assert.equal(classifyDiagnostic("Could not find binary rg at: private path"), "Ripgrep binary unavailable")
 		assert.equal(classifyDiagnostic("ripgrep process error: spawn rg ENOENT"), "Ripgrep binary unavailable")

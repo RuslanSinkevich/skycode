@@ -1,11 +1,12 @@
-const ERROR_PREFIX = "The tool execution failed with the following error:"
+export const ERROR_PREFIX = "The tool execution failed with the following error:"
 const MAX_RECENT_FAILURES = 16
+export type RecoveryKind = "other" | "ownership" | "lightweight" | "unavailable" | "permission" | "missing" | "noop" | "match" | "size" | "file-not-found"
 
 /** Task-local, bounded feedback. Never changes tool permissions or executes a retry. */
 export class ToolRecoveryTracker {
 	private failures = new Map<string, number>()
 
-	enrich(result: string, tool: string, target: string, lightweight = false): string {
+	enrich(result: string, tool: string, target: string, lightweight = false, observed?: (kind: RecoveryKind, count: number) => void): string {
 		if (!result.startsWith(ERROR_PREFIX)) {
 			// A successful call with the same tool/target ends that failure streak.
 			const prefix = tool + "\0" + target.slice(0, 512) + "\0"
@@ -14,7 +15,7 @@ export class ToolRecoveryTracker {
 		}
 
 		const error = result.slice(0, 4000).toLowerCase()
-		let kind = "other"
+		let kind: RecoveryKind = "other"
 		let hint = "Inspect the exact error and change the next action. Do not resend identical arguments. If the work is already complete, finish; otherwise report the remaining blocker honestly."
 		if (/owned by another task|owned by a task-less edit|another file edit is in progress/.test(error)) {
 			kind = "ownership"
@@ -34,6 +35,10 @@ export class ToolRecoveryTracker {
 		} else if (/no changes were made|identical to the original/.test(error)) {
 			kind = "noop"
 			hint = "Read the relevant current lines. If the intended change is already present, do not edit again; continue with verification or completion."
+		} else if (/file not found|no such file or directory/.test(error)) {
+			// Only a genuinely missing file. SEARCH/REPLACE "not found in the file" is a match problem, handled below.
+			kind = "file-not-found"
+			hint = "This path does not resolve to an existing file. Confirm the real location first (list_files, glob or search_files) and then use a path that exists; do not resend the same path unchanged. If the file is expected to be absent, create it or report the missing prerequisite."
 		} else if (/search\/replace|search block|could not find.*match|no match|ambiguous|multiple matches|not found in the file/.test(error)) {
 			kind = "match"
 			hint = "Re-read only the affected lines, including whitespace, and choose a short unique match. " + (lightweight ? "Use replace_text or delete_block if offered." : "Use one small SEARCH/REPLACE block or replace_text if offered.") + " Do not repeat an unchanged patch or rewrite the entire file."
@@ -46,6 +51,7 @@ export class ToolRecoveryTracker {
 		this.failures.delete(key)
 		this.failures.set(key, count)
 		while (this.failures.size > MAX_RECENT_FAILURES) this.failures.delete(this.failures.keys().next().value!)
+		observed?.(kind, count)
 		return result + "\n\n[RECOVERY] " + hint + (count >= 2
 			? " This failure has repeated. Stop repeating this approach. Take one different permitted action, or finish with an explicit partial result and blocker."
 			: "")

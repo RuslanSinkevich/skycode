@@ -45,6 +45,7 @@ import { formatContentBlockToMarkdown } from "@integrations/misc/export-markdown
 import { processFilesIntoText } from "@integrations/misc/extract-text"
 import { showSystemNotification } from "@integrations/notifications"
 import { ITerminalManager } from "@integrations/terminal/types"
+import { t } from "@/i18n/backend-i18n"
 import { BrowserSession } from "@services/browser/BrowserSession"
 import { UrlContentFetcher, type UrlContentFetcherContext } from "@services/browser/UrlContentFetcher"
 import { McpHub } from "@services/mcp/McpHub"
@@ -368,7 +369,7 @@ export class Task {
 		this.urlContentFetcher = new UrlContentFetcher(controller.context)
 		this.browserSession = new BrowserSession(stateManager)
 		this.contextManager = new ContextManager()
-		this.streamHandler = new StreamResponseHandler()
+		this.streamHandler = new StreamResponseHandler(this.taskState.toolDiagnostics, () => ({ request: this.taskState.apiRequestCount, mistakes: this.taskState.consecutiveMistakeCount }))
 		this.cwd = cwd
 		this.stateManager = stateManager
 		this.workspaceManager = workspaceManager
@@ -800,13 +801,11 @@ export class Task {
 	}
 
 	async sayAndCreateMissingParamError(toolName: SkycodeDefaultTool, paramName: string, relPath?: string) {
-		await this.say(
-			"error",
-			`Skycode tried to use ${toolName}${
-				relPath ? ` for '${relPath.toPosix()}'` : ""
-			} without value for required parameter '${paramName}'. Retrying...`,
+		const message = t("task.missingParam", { tool: toolName, param: paramName })
+		await this.say("error", relPath ? `${message} (${relPath.toPosix()})` : message)
+		return formatResponse.toolError(
+			formatResponse.missingToolParameterError(paramName, toolName, this.useNativeToolCalls),
 		)
-		return formatResponse.toolError(formatResponse.missingToolParameterError(paramName, toolName))
 	}
 
 	async removeLastPartialMessageIfExistsWithType(type: "ask" | "say", askOrSay: SkycodeAsk | SkycodeSay) {
@@ -2169,6 +2168,10 @@ export class Task {
 			} catch (error) {
 				// [SKYCODE] Не держим слот, пока ждём пользователя/повтор
 				if (!this.abortController.signal.aborted) {
+					this.taskState.toolDiagnostics.record("provider", "first-chunk-failed", {
+						request: this.taskState.apiRequestCount,
+						mistakes: this.taskState.consecutiveMistakeCount,
+					})
 					this.apiSlotLimiter?.reportPressure(error)
 				}
 				releaseSlot()
@@ -2721,11 +2724,13 @@ export class Task {
 		}
 
 		if (this.taskState.consecutiveMistakeCount >= this.stateManager.getGlobalSettingsKey("maxConsecutiveMistakes")) {
+			this.taskState.toolDiagnostics.record("recovery", "mistake-limit", {
+				request: this.taskState.apiRequestCount,
+				mistakes: this.taskState.consecutiveMistakeCount,
+			})
 			// In yolo mode, don't wait for user input - fail the task
 			if (this.stateManager.getGlobalSettingsKey("yoloModeToggled")) {
-				const errorMessage =
-					`[YOLO MODE] Task failed: Too many consecutive mistakes (${this.taskState.consecutiveMistakeCount}). ` +
-					`The model may not be capable enough for this task. Consider using a more capable model.`
+				const errorMessage = t("task.mistakeLimitYolo", { count: this.taskState.consecutiveMistakeCount })
 				await this.say("error", errorMessage)
 				// End the task loop with failure
 				return true // didEndLoop = true, signals task completion/failure
@@ -2735,14 +2740,11 @@ export class Task {
 			if (autoApprovalSettings.enableNotifications) {
 				showSystemNotification({
 					taskId: this.taskId,
-					subtitle: "Error",
-					message: "Skycode is having trouble. Would you like to continue the task?",
+					subtitle: t("task.mistakeNotificationTitle"),
+					message: t("task.mistakeNotification"),
 				})
 			}
-			const { response, text, images, files } = await this.ask(
-				"mistake_limit_reached",
-				`This model may be too weak for this task. Try a simpler request, or enable "Lightweight mode" in provider settings.`,
-			)
+			const { response, text, images, files } = await this.ask("mistake_limit_reached", t("task.mistakeLimit"))
 			if (response === "messageResponse") {
 				// Display the user's message in the chat UI
 				await this.say("user_feedback", text, images, files)
@@ -3228,6 +3230,10 @@ export class Task {
 				// раньше, чем abortTask выставит taskState.abort, и без этой проверки задача считала это
 				// сбоем сети и переоткрывала себя из истории поверх новой. Сигнал выставляется синхронно.
 				if (!this.taskState.abandoned && !this.abortController.signal.aborted) {
+					this.taskState.toolDiagnostics.record("provider", "stream-failed", {
+						request: this.taskState.apiRequestCount,
+						mistakes: this.taskState.consecutiveMistakeCount,
+					})
 					const skycodeError = SkycodeError.transform(error, this.api.getModel().id)
 					Logger.error("[Task] API stream failed:", skycodeError.message)
 					const errorMessage = skycodeError.serialize()
@@ -3482,6 +3488,10 @@ export class Task {
 					if (stoppedForLoop) {
 						// Ответ оборван из-за зацикливания — подсказка уже добавлена, повторяем запрос с ней
 						this.taskState.consecutiveMistakeCount++
+						this.taskState.toolDiagnostics.record("recovery", loopDetected ? "repetition-stop" : "truncated-xml", {
+							request: this.taskState.apiRequestCount,
+							mistakes: this.taskState.consecutiveMistakeCount,
+						})
 					} else if (
 						!shouldCompact &&
 						isTextOnlyAnswer(assistantTextOnly) &&
@@ -3504,6 +3514,10 @@ export class Task {
 							text: formatResponse.noToolsUsed(this.useNativeToolCalls),
 						})
 						this.taskState.consecutiveMistakeCount++
+						this.taskState.toolDiagnostics.record("recovery", "no-tool", {
+							request: this.taskState.apiRequestCount,
+							mistakes: this.taskState.consecutiveMistakeCount,
+						})
 					}
 				}
 

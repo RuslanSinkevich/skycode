@@ -1,0 +1,56 @@
+import assert from "node:assert/strict"
+import { describe, it } from "mocha"
+import { createEngineSettingsStatusReader } from "./EngineSettingsStatus"
+
+describe("Engine settings status", () => {
+	it("does not query an unavailable workspace", async () => {
+		let calls = 0
+		const read = createEngineSettingsStatusReader(async () => {
+			calls++
+			return { running: false, granted: false, receiptPresent: false }
+		})
+		assert.deepEqual(await read(undefined), { available: false, embedded: true })
+		assert.equal(calls, 0)
+	})
+
+	it("coalesces concurrent requests and removes pairing identity", async () => {
+		let calls = 0
+		const read = createEngineSettingsStatusReader(async () => {
+			calls++
+			return {
+				running: true,
+				granted: true,
+				managed: true,
+				busy: false,
+				host: "standalone",
+				instanceId: "private-instance",
+			}
+		})
+		const a = read("workspace-a")
+		const b = read("workspace-a")
+		const expected = {
+			available: true,
+			embedded: true,
+			standalone: {
+				running: true,
+				granted: true,
+				managed: true,
+				busy: false,
+				busyReasons: undefined,
+				llmLoad: undefined,
+			},
+		}
+		assert.deepEqual(await a, expected)
+		assert.deepEqual(await b, expected)
+		assert.equal(calls, 1)
+		await read("workspace-b")
+		assert.equal(calls, 2)
+	})
+
+	it("returns a safe status error rather than raw local details", async () => {
+		const read = createEngineSettingsStatusReader(async () => {
+			throw new Error("private detail")
+		})
+		assert.deepEqual(await read("workspace"), { available: true, embedded: true, error: true })
+	})
+})

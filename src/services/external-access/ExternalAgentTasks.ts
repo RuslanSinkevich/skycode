@@ -273,7 +273,11 @@ export class ExternalAgentTasks {
 			while (!signal.aborted) {
 				const snapshot = handle.snapshot()
 				if (this.captureDiagnostics && handle.diagnostics) {
-					try { this.diagnosticMessages.set(job.id, handle.diagnostics().slice(-32)) } catch { /* Observation is best effort. */ }
+					try {
+						const messages = handle.diagnostics().slice(-32)
+						// Ownership can disappear during failure cleanup; preserve the last observed diagnostics.
+						if (messages.length || !this.diagnosticMessages.has(job.id)) this.diagnosticMessages.set(job.id, messages)
+					} catch { /* Observation is best effort. */ }
 				}
 				if (this.captureDiagnostics) job.contextUsage = snapshot.contextUsage && { ...snapshot.contextUsage }
 				job.status = snapshot.status

@@ -6,14 +6,16 @@ import { useI18n } from "@/i18n"
 
 type Command = NonNullable<WebviewMessage["externalAccessCommand"]>
 type Mode = NonNullable<Command["mode"]>
-type Status = { running?: boolean; busy?: boolean; starting?: boolean; port?: number; mode?: string; activeMode?: Mode; preferredMode?: Mode; preferredPort?: number; autoConnect?: boolean; pairingPublished?: boolean; trusted?: boolean; delegated?: boolean; error?: boolean }
+type Load = { activeRequests: number; queuedRequests: number; activeEstimatedTokens: number; queuedEstimatedTokens: number; tokenBudget: number; currentLimit: number; maxLimit: number; adaptive: boolean }
+type EngineStatus = { available: boolean; embedded: true; error?: boolean; standalone?: { running: boolean; granted: boolean; managed?: boolean; busy?: boolean; busyReasons?: string[]; llmLoad?: Load } }
+type Status = { engine?: EngineStatus; running?: boolean; busy?: boolean; starting?: boolean; port?: number; mode?: string; activeMode?: Mode; preferredMode?: Mode; preferredPort?: number; autoConnect?: boolean; pairingPublished?: boolean; trusted?: boolean; delegated?: boolean; error?: boolean }
 
 function send(action: Command["action"], options?: Pick<Command, "mode" | "port" | "autoConnect">) {
 	PLATFORM_CONFIG.postMessage({ type: "externalAccessCommand", externalAccessCommand: { action, ...options } })
 }
 
 export default function ExternalAccessSection({ renderSectionHeader }: { renderSectionHeader: (tabId: string) => JSX.Element | null }) {
-	const { locale } = useI18n()
+	const { locale, t } = useI18n()
 	const ru = locale === "ru"
 	const label = (en: string, russian: string) => ru ? russian : en
 	const [state, setState] = useState<Status>({})
@@ -25,7 +27,9 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 	const autoAllowed = mode === "trusted" || mode === "confirm"
 	const autoConnect = autoAllowed && (state.running ? state.autoConnect === true : draftAutoConnect ?? state.autoConnect ?? false)
 	const locked = state.running || state.busy || state.starting
+	const browser = typeof document !== "undefined" && document.body?.hasAttribute("data-skycode-engine")
 	useEffect(() => {
+		if (browser) return
 		const receive = (event: MessageEvent) => {
 			if (event.data?.type === "externalAccessState" && event.data.state) {
 				setState(event.data.state)
@@ -43,12 +47,49 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 			window.removeEventListener("message", receive)
 			clearInterval(timer)
 		}
-	}, [])
+	}, [browser])
+	const engine = state.engine
+	const standalone = engine?.standalone
+	const load = standalone?.running ? standalone.llmLoad : undefined
+	const number = (value: number) => value.toLocaleString(locale)
+	const knownReasons = new Set(["external-agent", "owner-client", "background-command", "cancelling", "materializing", "tab-running", "tab-queued", "tab-awaiting"])
+	const reasons = standalone?.busyReasons?.filter(reason => knownReasons.has(reason)) ?? []
 	const validPort = /^\d{1,5}$/.test(port) && Number(port) <= 65535
 	const controlClass = "w-full rounded border border-[var(--vscode-input-border)] bg-[var(--vscode-input-background)] text-[var(--vscode-input-foreground)] p-2"
+	if (browser) return (
+		<div className="flex flex-col gap-4 p-4">
+			{renderSectionHeader("external-access")}
+			<p className="m-0 text-sm opacity-80">{t("engine.browserNotice")}</p>
+		</div>
+	)
 	return (
 		<div className="flex flex-col gap-4 p-4">
 			{renderSectionHeader("external-access")}
+			{<div className="flex flex-col gap-3 rounded border border-[var(--vscode-panel-border)] p-3">
+				<div className="flex flex-col gap-1">
+					<strong>{t("engine.embedded")}</strong>
+					<span className="text-xs opacity-80">{t("engine.embeddedDescription")}</span>
+				</div>
+				<div className="border-t border-[var(--vscode-panel-border)] pt-3 flex flex-col gap-2">
+					<strong>{t("engine.standalone")}</strong>
+					<div role="status" className="flex items-center gap-2">
+						<span aria-hidden="true" className="inline-block size-2 rounded-full" style={{ backgroundColor: engine?.error || state.error ? "var(--vscode-errorForeground)" : standalone?.busy ? "var(--vscode-editorWarning-foreground)" : standalone?.running ? "var(--vscode-testing-iconPassed)" : "var(--vscode-descriptionForeground)" }} />
+						<span>{state.error || engine?.error ? t("engine.statusError") : !engine ? t("engine.loading") : !engine.available ? t("engine.unavailable") : !standalone ? t("engine.statusError") : !standalone.running ? t("engine.stopped") : standalone.busy ? t("engine.busy") : t("engine.idle")}</span>
+					</div>
+					{standalone?.running && <span className="text-xs opacity-80">{t(standalone.managed ? "engine.managed" : "engine.manual")}</span>}
+					{reasons.length > 0 && <p className="m-0 text-xs opacity-80">{reasons.map(reason => t("engine.reason." + reason)).join(", ")}</p>}
+					{standalone?.running && (load ? <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">
+						<dt>{t("engine.activeRequests")}</dt><dd className="m-0 text-right">{number(load.activeRequests)}</dd>
+						<dt>{t("engine.queuedRequests")}</dt><dd className="m-0 text-right">{number(load.queuedRequests)}</dd>
+						<dt>{t("engine.limit")}</dt><dd className="m-0 text-right">{number(load.currentLimit)} / {number(load.maxLimit)}</dd>
+						<dt>{t("engine.activeTokens")}</dt><dd className="m-0 text-right">{number(load.activeEstimatedTokens)} / {number(load.tokenBudget)}</dd>
+						<dt>{t("engine.queuedTokens")}</dt><dd className="m-0 text-right">{number(load.queuedEstimatedTokens)}</dd>
+						<dt>{t("engine.adaptive")}</dt><dd className="m-0 text-right">{t(load.adaptive ? "engine.enabled" : "engine.disabled")}</dd>
+					</dl> : <span className="text-xs opacity-80">{t("engine.metricsUnavailable")}</span>)}
+					<p className="m-0 text-xs opacity-80">{t("engine.independent")}</p>
+				</div>
+			</div>}
+			<h3 className="m-0 text-sm font-semibold">{t("engine.externalAccess")}</h3>
 			<p className="m-0 text-sm opacity-80">{label("Allow a paired external client to control visible Skycode sessions. Off by default. The server only listens on the local computer.", "Разрешите сопряжённому внешнему клиенту управлять видимыми сессиями Skycode. По умолчанию выключено. Сервер доступен только на локальном компьютере.")}</p>
 			<div className="flex flex-col gap-2 rounded border border-[var(--vscode-panel-border)] p-3">
 				<div className="flex items-center gap-2">

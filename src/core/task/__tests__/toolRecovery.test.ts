@@ -35,6 +35,29 @@ describe("Tool recovery feedback", () => {
 		assert.match(tracker.enrich(failure("No changes were made to the file"), "replace_text", "a.ts"), /already present/)
 		assert.match(tracker.enrich(failure("SEARCH block could not be found"), "replace_in_file", "a.ts"), /short unique match/)
 	})
+	it("classifies a missing file as file-not-found and tells the model to verify the path", () => {
+		const tracker = new ToolRecoveryTracker()
+		const observed: string[] = []
+		const result = tracker.enrich(
+			failure("File not found: src/core/task/does-not-exist.ts"),
+			"read_file",
+			"src/core/task/does-not-exist.ts",
+			false,
+			kind => observed.push(kind),
+		)
+		assert.deepEqual(observed, ["file-not-found"])
+		assert.match(result, /\[RECOVERY\][\s\S]*Confirm the real location first \(list_files, glob or search_files\)/)
+		assert.match(result, /do not resend the same path unchanged/)
+		// The hint is generic guidance: it must not echo the bad path back to the model.
+		assert.doesNotMatch(result.slice(result.indexOf("[RECOVERY]")), /does-not-exist/)
+	})
+	it("keeps SEARCH/REPLACE 'not found in the file' as a match problem, not a missing file", () => {
+		const observed: string[] = []
+		const report = (kind: string) => observed.push(kind)
+		new ToolRecoveryTracker().enrich(failure('The SEARCH block: foo\n...does not match content in the file'), "replace_in_file", "a.ts", false, report)
+		new ToolRecoveryTracker().enrich(failure("SEARCH block v1 not found in the file"), "replace_in_file", "a.ts", false, report)
+		assert.deepEqual(observed, ["match", "match"])
+	})
 	it("gives native JSON guidance without XML syntax", () => {
 		const message = formatResponse.missingToolParameterError("path", "read_file", true)
 		assert.match(message, /valid JSON arguments/)

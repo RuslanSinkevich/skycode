@@ -9,6 +9,7 @@ import {
 	SkycodeReasoningDetailParam,
 } from "@/shared/messages/content"
 import { SkycodeDefaultTool } from "@/shared/tools"
+import type { ToolDiagnostics, DiagnosticFields } from "./toolDiagnostics"
 
 export interface PendingToolUse {
 	id: string
@@ -55,7 +56,10 @@ const ESCAPE_MAP: Record<string, string> = {
 const ESCAPE_PATTERN = /\\[ntr"\\]/g
 
 export class StreamResponseHandler {
-	private toolUseHandler = new ToolUseHandler()
+	private toolUseHandler: ToolUseHandler
+	constructor(private readonly diagnostics?: ToolDiagnostics, private readonly fields?: () => DiagnosticFields) {
+		this.toolUseHandler = new ToolUseHandler(diagnostics, fields)
+	}
 	private reasoningHandler = new ReasoningHandler()
 
 	private _requestId: string | undefined
@@ -79,7 +83,7 @@ export class StreamResponseHandler {
 
 	public reset() {
 		this._requestId = undefined
-		this.toolUseHandler = new ToolUseHandler()
+		this.toolUseHandler = new ToolUseHandler(this.diagnostics, this.fields)
 		this.reasoningHandler = new ReasoningHandler()
 	}
 }
@@ -89,9 +93,20 @@ export class StreamResponseHandler {
  */
 class ToolUseHandler {
 	private pendingToolUses = new Map<string, PendingToolUse>()
+	private readonly observed = new Set<string>()
+	constructor(private readonly diagnostics?: ToolDiagnostics, private readonly fields?: () => DiagnosticFields) {}
+
+	private report(code: "missing-id" | "missing-name" | "invalid-json" | "non-object" | "no-arguments", tool: string, id: string): void {
+		const key = id + ":" + code
+		if (this.observed.has(key)) return
+		this.observed.add(key)
+		this.diagnostics?.record("native-parse", code, { ...this.fields?.(), tool, protocol: "native" })
+	}
 
 	processToolUseDelta(delta: ToolUseDeltaBlock, call_id?: string): void {
-		if (delta.type !== "tool_use" || !delta.id) {
+		if (delta.type !== "tool_use") return
+		if (!delta.id) {
+			this.report("missing-id", delta.name || "", "")
 			return
 		}
 
@@ -121,7 +136,20 @@ class ToolUseHandler {
 	getFinalizedToolUse(id: string): SkycodeAssistantToolUseBlock | undefined {
 		const pending = this.pendingToolUses.get(id)
 		if (!pending?.name) {
+			if (pending) this.report("missing-name", "", id)
 			return undefined
+		}
+		// Diagnose only final input, never incomplete streaming chunks.
+		// Preserve existing parsing behavior in this instrumentation change.
+		if (!pending.input.trim()) {
+			this.report("no-arguments", pending.name, id)
+		} else {
+			try {
+				const parsed: unknown = JSON.parse(pending.input)
+				if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) this.report("non-object", pending.name, id)
+			} catch {
+				this.report("invalid-json", pending.name, id)
+			}
 		}
 
 		let input: unknown = {}
@@ -223,6 +251,7 @@ class ToolUseHandler {
 
 	reset(): void {
 		this.pendingToolUses.clear()
+		this.observed.clear()
 	}
 
 	private createPendingToolUse(id: string, name: string, call_id?: string): PendingToolUse {

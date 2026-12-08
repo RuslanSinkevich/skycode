@@ -135,9 +135,9 @@ export const SETTINGS_TABS: SettingsTab[] = [
 	},
 	{
 		id: "external-access",
-		nameKey: "External Access",
-		tooltipKey: "External agent access",
-		headerKey: "External Access",
+		nameKey: "settings.tabs.engine.name",
+		tooltipKey: "settings.tabs.engine.tooltip",
+		headerKey: "settings.tabs.engine.header",
 		icon: Plug,
 	},
 	{
@@ -177,8 +177,7 @@ type SettingsViewProps = {
 }
 
 const SettingsView = ({ onDone, targetSection }: SettingsViewProps) => {
-	const { t, locale } = useI18n()
-	const externalLabel = locale === "ru" ? "Внешний доступ" : "External Access"
+	const { t } = useI18n()
 	// Memoize to avoid recreation
 	const TAB_CONTENT_MAP = useMemo(
 		() => ({
@@ -226,12 +225,12 @@ const SettingsView = ({ onDone, targetSection }: SettingsViewProps) => {
 				<SectionHeader>
 					<div className="flex items-center gap-2">
 						<tab.icon className="w-4" />
-						<div>{tab.id === "external-access" ? externalLabel : t(tab.headerKey)}</div>
+						<div>{t(tab.headerKey)}</div>
 					</div>
 				</SectionHeader>
 			)
 		},
-		[t, externalLabel],
+		[t],
 	)
 
 	const [activeTab, setActiveTab] = useState<string>(() => {
@@ -353,15 +352,15 @@ const SettingsView = ({ onDone, targetSection }: SettingsViewProps) => {
 									},
 								)}>
 								<tab.icon className="w-4 h-4" />
-								{!isCompact && <span className="hidden sm:block">{tab.id === "external-access" ? externalLabel : t(tab.nameKey)}</span>}
+								{!isCompact && <span className="hidden sm:block">{t(tab.nameKey)}</span>}
 							</div>
 						</TooltipTrigger>
-						<TooltipContent side="right">{tab.id === "external-access" ? externalLabel : t(tab.tooltipKey)}</TooltipContent>
+						<TooltipContent side="right">{t(tab.tooltipKey)}</TooltipContent>
 					</Tooltip>
 				</TabTrigger>
 			)
 		},
-		[activeTab, t, isCompact, externalLabel],
+		[activeTab, t, isCompact],
 	)
 
 	// Memoized active content component
