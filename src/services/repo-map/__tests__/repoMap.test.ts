@@ -2,7 +2,8 @@
 import "should"
 import { extractSqlSymbols, symbolsFromCaptures } from "../extractSymbols"
 import { bareName, queryTerms, type RepoFileEntry, RepoMapIndex, type RepoSymbol, splitIdentifier } from "../RepoMapIndex"
-import { rankTextMatches, textSearchPattern, textSearchStem, textSearchStems } from "../searchWithoutIndex"
+import { describeRgFailure, runRg } from "../RepoMap"
+import { rankTextMatches, textSearchNotice, textSearchPattern, textSearchStem, textSearchStems } from "../searchWithoutIndex"
 
 function sym(name: string, kind = "class", line = 1, signature?: string): RepoSymbol {
 	return { name, kind, line, signature: signature ?? `class ${name}` }
@@ -180,5 +181,69 @@ describe("text search without index", () => {
 		out.indexOf("both.cs").should.be.lessThan(out.indexOf("many.cs"))
 		out.should.containEql("both.cs (1 match)")
 		out.should.containEql("  10: // график платежей")
+	})
+})
+
+describe("rg failure reporting", () => {
+	it("treats exit 0 and exit 1 as reliable runs", () => {
+		;(describeRgFailure({ exitCode: 0 }) === null).should.be.true()
+		;(describeRgFailure({ exitCode: 1 }) === null).should.be.true()
+	})
+
+	it("reports a non-zero exit with the stderr tail", () => {
+		const failure = String(describeRgFailure({ exitCode: 2, stderr: "rg: ./x.cs: permission denied" }))
+		failure.should.containEql("exited with code 2")
+		failure.should.containEql("permission denied")
+	})
+
+	it("reports a killed process by its signal", () => {
+		String(describeRgFailure({ exitCode: null, exitSignal: "SIGKILL" })).should.containEql("SIGKILL")
+	})
+
+	it("prefers the spawn error over the exit code", () => {
+		const failure = String(describeRgFailure({ spawnError: "ENOENT", exitCode: 2, timedOut: true }))
+		failure.should.containEql("failed to start 'rg': ENOENT")
+		failure.should.not.containEql("exited with code")
+	})
+
+	it("reports a timeout as its own failure", () => {
+		String(describeRgFailure({ exitCode: null, exitSignal: "SIGTERM", timedOut: true })).should.containEql("timed out")
+	})
+})
+
+describe("text search notice", () => {
+	it("says nothing when every run was clean", () => {
+		textSearchNotice([], true).should.equal("")
+		textSearchNotice([], false).should.equal("")
+	})
+
+	it("marks partial results instead of hiding the failure", () => {
+		const notice = textSearchNotice(["'rg' exited with code 2"], true)
+		notice.should.containEql("incomplete")
+		notice.should.containEql("exited with code 2")
+		notice.should.not.containEql("no matches")
+	})
+
+	it("states an explicit error when nothing came back", () => {
+		const notice = textSearchNotice(["failed to start 'rg': ENOENT"], false)
+		notice.should.containEql("could not run reliably")
+		notice.should.containEql("Do NOT treat this as")
+		notice.should.not.match(/^No symbols or text matched/)
+	})
+})
+
+
+describe("runRg process lifecycle", () => {
+	it("captures stdout, stderr and exit status from a real process", async () => {
+		const output: string[] = []
+		const result = await runRg(process.execPath, ["-e", "console.log(\"one\"); console.error(\"failure\"); process.exitCode = 2"], process.cwd(), 5_000, line => output.push(line))
+		output.should.deepEqual(["one"])
+		result.outcome.exitCode?.should.equal(2)
+		String(describeRgFailure(result.outcome)).should.containEql("failure")
+	})
+	it("returns an explicit timeout for a running process", async () => {
+		const result = await runRg(process.execPath, ["-e", "setInterval(() => {}, 1000)"], process.cwd(), 100, () => {})
+		result.outcome.timedOut?.should.be.true()
+		String(describeRgFailure(result.outcome)).should.containEql("timed out")
 	})
 })

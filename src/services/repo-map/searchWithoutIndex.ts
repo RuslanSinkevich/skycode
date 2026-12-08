@@ -7,11 +7,9 @@
  *    русские формулировки, которых нет в именах символов. Файлы ранжируются по
  *    числу разных слов запроса, а не выводятся первые попавшиеся строки.
  */
-import * as childProcess from "node:child_process"
-import * as readline from "node:readline"
 import type { SkycodeIgnoreController } from "@core/ignore/SkycodeIgnoreController"
 import { getBinaryLocation } from "@/utils/fs"
-import { RepoMap, sourceGlobArgs } from "./RepoMap"
+import { describeRgFailure, errorMessage, RepoMap, runRg, sourceGlobArgs } from "./RepoMap"
 import { queryTerms, RepoMapIndex } from "./RepoMapIndex"
 
 const MAX_TEXT_TERMS = 6
@@ -112,38 +110,42 @@ export function rankTextMatches(matches: TextMatch[], stems: string[], maxFiles 
 	return out
 }
 
-async function ripgrepMatches(cwd: string, pattern: string, encoding?: string): Promise<TextMatch[]> {
-	const rg = await getBinaryLocation("rg")
+export interface RgTextResult {
+	matches: TextMatch[]
+	/** Почему результату нельзя доверять (spawn/таймаут/код выхода). Нет — прогон чист. */
+	error?: string
+}
+
+async function ripgrepMatches(cwd: string, pattern: string, encoding?: string): Promise<RgTextResult> {
+	const matches: TextMatch[] = []
+	let rg: string
+	try {
+		rg = await getBinaryLocation("rg")
+	} catch (error) {
+		return { matches, error: errorMessage(error) }
+	}
 	const args = ["--json", "--max-count", String(MAX_MATCHES_PER_FILE), ...sourceGlobArgs(TEXT_EXTRA_EXTS)]
 	if (encoding) {
 		args.push("--encoding", encoding)
 	}
 	args.push("-e", pattern, ".")
-	return new Promise((resolve) => {
-		const proc = childProcess.spawn(rg, args, { cwd, windowsHide: true })
-		const matches: TextMatch[] = []
-		const rl = readline.createInterface({ input: proc.stdout, crlfDelay: Infinity })
-		const timer = setTimeout(() => proc.kill(), RG_TIMEOUT_MS)
-		rl.on("line", (line) => {
-			try {
-				const parsed = JSON.parse(line)
-				if (parsed.type !== "match") {
-					return
-				}
-				const file = String(parsed.data.path.text ?? "")
-					.replace(/\\/g, "/")
-					.replace(/^\.\//, "")
-				matches.push({ file, line: parsed.data.line_number, text: String(parsed.data.lines.text ?? "") })
-			} catch {
-				// не JSON — пропускаем
+	const { outcome } = await runRg(rg, args, cwd, RG_TIMEOUT_MS, (line) => {
+		try {
+			const parsed = JSON.parse(line)
+			if (parsed.type !== "match") {
+				return
 			}
-		})
-		proc.on("error", () => resolve(matches))
-		rl.on("close", () => {
-			clearTimeout(timer)
-			resolve(matches)
-		})
+			const file = String(parsed.data.path.text ?? "")
+				.replace(/\\/g, "/")
+				.replace(/^\.\//, "")
+			matches.push({ file, line: parsed.data.line_number, text: String(parsed.data.lines.text ?? "") })
+		} catch {
+			// не JSON — пропускаем
+		}
 	})
+	const failure = describeRgFailure(outcome)
+	// Совпадения отдаём и при ошибке: они настоящие, но поиск был неполным — это говорит error.
+	return failure ? { matches, error: failure } : { matches }
 }
 
 /**
@@ -151,15 +153,25 @@ async function ripgrepMatches(cwd: string, pattern: string, encoding?: string): 
  * старые проекты (WinForms, 1С-выгрузки, SQL-скрипты) часто хранят исходники в ней.
  * В UTF-8-файлах кириллица в cp1251 не совпадёт, так что ложных срабатываний нет.
  */
-async function textMatches(cwd: string, pattern: string): Promise<TextMatch[]> {
+interface TextSearchOutcome {
+	matches: TextMatch[]
+	/** Пусто — оба прогона rg отработали чисто. */
+	errors: string[]
+}
+
+async function textMatches(cwd: string, pattern: string): Promise<TextSearchOutcome> {
 	const runs = [ripgrepMatches(cwd, pattern)]
 	if (/[а-яё]/i.test(pattern)) {
 		runs.push(ripgrepMatches(cwd, pattern, "windows-1251"))
 	}
 	const seen = new Set<string>()
 	const all: TextMatch[] = []
-	for (const list of await Promise.all(runs)) {
-		for (const m of list) {
+	const errors: string[] = []
+	for (const run of await Promise.all(runs)) {
+		if (run.error) {
+			errors.push(run.error)
+		}
+		for (const m of run.matches) {
 			const key = `${m.file}:${m.line}`
 			if (seen.has(key)) {
 				continue
@@ -168,7 +180,26 @@ async function textMatches(cwd: string, pattern: string): Promise<TextMatch[]> {
 			all.push(m)
 		}
 	}
-	return all
+	return { matches: all, errors }
+}
+
+/**
+ * Что сказать про текстовый поиск, если часть прогонов упала.
+ * Пустая строка — всё чисто; иначе явный признак неполноты (или явная ошибка),
+ * но не «no matches»: отсутствие результатов из-за поломки rg — не факт о репозитории.
+ */
+export function textSearchNotice(errors: string[], hasResults: boolean): string {
+	if (errors.length === 0) {
+		return ""
+	}
+	const why = errors.join("; ")
+	if (hasResults) {
+		return `\n[warning] text search was incomplete (${why}); the matches above may be partial.\n`
+	}
+	return (
+		`Text search could not run reliably: ${why}. ` +
+		`Do NOT treat this as "no matches in the repository" — fix ripgrep or use search_files / glob.`
+	)
 }
 
 export async function searchWithoutIndex(
@@ -179,7 +210,14 @@ export async function searchWithoutIndex(
 ): Promise<string> {
 	const map = RepoMap.for(cwd)
 	const pattern = textSearchPattern(query)
-	const [, text] = await Promise.all([map.ensureFresh(), pattern ? textMatches(cwd, pattern) : Promise.resolve([])])
+	const mapErrors: string[] = []
+	const refresh = map.ensureFresh().catch((error) => {
+		mapErrors.push(`repo map refresh failed: ${errorMessage(error)}`)
+	})
+	const [, text] = await Promise.all([
+		refresh,
+		pattern ? textMatches(cwd, pattern) : Promise.resolve<TextSearchOutcome>({ matches: [], errors: [] }),
+	])
 
 	let out = ""
 	const hits = map.index
@@ -189,11 +227,15 @@ export async function searchWithoutIndex(
 		out += `## Symbols matching the query (file → line: declaration)\n${RepoMapIndex.renderHits(hits)}\n`
 	}
 
-	const allowed = text.filter((m) => !ignoreController || ignoreController.validateAccess(m.file))
+	const allowed = text.matches.filter((m) => !ignoreController || ignoreController.validateAccess(m.file))
 	if (allowed.length > 0) {
 		out += `## Text matches (files with the most query words first)\n${rankTextMatches(allowed, textSearchStems(query))}`
 	}
 
+	const notice = textSearchNotice([...mapErrors, ...(map.partialWarning ? [map.partialWarning] : []), ...text.errors], Boolean(out))
+	if (notice) {
+		return out ? `${out}${notice}` : notice
+	}
 	if (!out) {
 		return (
 			`No symbols or text matched "${query}". Try different words (identifiers in English, ` +

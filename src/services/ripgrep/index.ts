@@ -47,25 +47,67 @@ function isLikelyLiteralPattern(pattern: string): boolean {
 	return !/[\\^$.|?*+()[\]{}]/.test(pattern)
 }
 
-interface RipgrepRun {
+export interface RipgrepRun {
 	output: string
+	/** Процесс не уложился в RG_TIMEOUT_MS. */
 	timedOut: boolean
+	/** Результат неполный: сработал лимит вывода, таймаут или rg завершился досрочно. */
+	incomplete: boolean
+	/** Явное предупреждение о досрочном завершении (exit code / сигнал). */
+	warning?: string
+}
+
+interface RipgrepRunInput {
+	output: string
+	errorOutput: string
+	/** Ошибка самого spawn (ENOENT и т. п.). */
+	processError?: string
+	/** null, если процесс убит сигналом. undefined — код неизвестен. */
+	exitCode?: number | null
+	signal?: string | null
+	/** Мы остановили rg сами (таймаут/лимит) — это не авария. */
+	stoppedIntentionally?: "timeout" | "limit"
 }
 
 /**
  * [SKYCODE] Чистая логика итога запуска rg: частичные результаты не выбрасываем.
- * Ошибка — только если вывода нет совсем И есть ошибка процесса или stderr.
+ * exit 0/1 — норма (1 = нет совпадений). exit 2 / неожиданный сигнал — ошибка,
+ * но если вывод есть, отдаём его с предупреждением о неполноте.
  */
-export function resolveRipgrepRun(run: { output: string; errorOutput: string; processError?: string; timedOut: boolean }): RipgrepRun {
-	const { output, errorOutput, processError, timedOut } = run
-	if (!output && (processError || errorOutput)) {
-		throw new Error(`ripgrep process error: ${processError || errorOutput}`)
+export function resolveRipgrepRun(run: RipgrepRunInput): RipgrepRun {
+	const { output, errorOutput, processError, exitCode, signal, stoppedIntentionally } = run
+	const hasOutput = output.trim() !== ""
+	const stderr = errorOutput.trim()
+	const intentional = stoppedIntentionally !== undefined
+	// Намеренный stop сам поднимает сигнал — его аварией не считаем.
+	const abnormalExit = !intentional && ((exitCode !== undefined && exitCode !== null && exitCode !== 0 && exitCode !== 1) || signal != null)
+
+	if (!hasOutput) {
+		const detail = processError || stderr || (signal ? `ripgrep terminated by signal ${signal}` : undefined) || (typeof exitCode === "number" ? `ripgrep exited with code ${exitCode}` : undefined)
+		if (processError || abnormalExit) {
+			throw new Error(`ripgrep process error: ${detail}`)
+		}
+	} else if (processError || abnormalExit) {
+		const status = signal ? `terminated by signal ${signal}` : `exited with code ${exitCode}`
+		const detail = [processError || status, stderr].filter(Boolean).join(": ")
+		return { output, timedOut: false, incomplete: true, warning: `ripgrep stopped early (${detail}) — results may be incomplete.` }
 	}
-	return { output, timedOut }
+
+	if (stoppedIntentionally === "timeout") {
+		return { output, timedOut: true, incomplete: true }
+	}
+	if (stoppedIntentionally === "limit") {
+		return { output, timedOut: false, incomplete: true }
+	}
+	return { output, timedOut: false, incomplete: false }
 }
 
 export function timeoutNote(): string {
 	return `(Search stopped after ${RG_TIMEOUT_MS / 1000}s — results may be incomplete. The folder may be slow to read the first time; repeating the same search is usually fast, or narrow the path / file_pattern.)`
+}
+
+export function limitNote(): string {
+	return `(Search stopped at the ${MAX_RESULTS}-result output limit — results are partial. Narrow the path / file_pattern or use a more specific pattern.)`
 }
 
 async function execRipgrep(args: string[]): Promise<RipgrepRun> {
@@ -83,48 +125,62 @@ async function execRipgrep(args: string[]): Promise<RipgrepRun> {
 		let output = ""
 		let lineCount = 0
 		const maxLines = MAX_RESULTS * 5 // limiting ripgrep output with max lines since there's no other way to limit results. it's okay that we're outputting as json, since we're parsing it line by line and ignore anything that's not part of a match. This assumes each result is at most 5 lines.
+		let errorOutput = ""
+		let exitCode: number | null = null
+		let signal: string | null = null
+		let stoppedIntentionally: "timeout" | "limit" | undefined
+		let timeout: ReturnType<typeof setTimeout> | undefined
+		let stopFallback: ReturnType<typeof setTimeout> | undefined
+
+		const finish = (processError?: string) => {
+			if (settled) { return }
+			settled = true
+			if (timeout) { clearTimeout(timeout) }
+			if (stopFallback) { clearTimeout(stopFallback) }
+			rl.close()
+			try {
+				resolve(resolveRipgrepRun({ output, errorOutput, processError, exitCode, signal, stoppedIntentionally }))
+			} catch (e) {
+				reject(e)
+			}
+		}
+
+		const stop = (reason: "timeout" | "limit") => {
+			stoppedIntentionally = reason
+			rl.close()
+			stopFallback = setTimeout(() => finish(), 1_000)
+			rgProcess.kill()
+		}
 
 		rl.on("line", (line) => {
 			if (lineCount < maxLines) {
 				output += line + "\n"
 				lineCount++
-			} else {
-				rl.close()
-				rgProcess.kill()
+			} else if (!stoppedIntentionally) {
+				// [SKYCODE] Лимит вывода: собранное сохраняем, процесс гасим и отмечаем неполноту.
+				stop("limit")
 			}
 		})
 
-		let errorOutput = ""
 		rgProcess.stderr.on("data", (data) => {
 			errorOutput += data.toString()
 		})
-		const finish = (timedOut: boolean, processError?: string) => {
-			try {
-				resolve(resolveRipgrepRun({ output, errorOutput, processError, timedOut }))
-			} catch (e) {
-				reject(e)
-			}
-		}
-		const timeout = setTimeout(() => {
-			if (settled) { return }
-			settled = true
-			rl.close()
-			rgProcess.kill()
-			// [SKYCODE] По таймауту отдаём то, что успели собрать, с флагом
-			finish(true)
+
+		// [SKYCODE] Таймаут только останавливает процесс: завершаем по close, чтобы увидеть exit code и stderr.
+		// Если close не приходит после kill, stopFallback ограничивает ожидание.
+		timeout = setTimeout(() => {
+			if (settled || stoppedIntentionally) { return }
+			stop("timeout")
 		}, RG_TIMEOUT_MS)
-		rl.on("close", () => {
-			if (settled) { return }
-			settled = true
-			clearTimeout(timeout)
-			finish(false)
+		timeout.unref?.()
+
+		// [SKYCODE] Единственная точка успеха — close процесса, а не rl.close(): иначе exit code не читается.
+		rgProcess.on("close", (code, sig) => {
+			exitCode = code ?? null
+			signal = sig ?? null
+			finish()
 		})
-		rgProcess.on("error", (error) => {
-			if (settled) { return }
-			settled = true
-			clearTimeout(timeout)
-			finish(false, error.message)
-		})
+		rgProcess.on("error", (error) => finish(error.message))
 	})
 }
 
@@ -153,10 +209,9 @@ export async function regexSearchFiles(
 		args.unshift("--fixed-strings")
 	}
 
-	let output: string
-	let timedOut = false
+	let run: RipgrepRun
 	try {
-		;({ output, timedOut } = await execRipgrep(args))
+		run = await execRipgrep(args)
 	} catch (error) {
 		const cause = error instanceof Error ? error.message : String(error)
 		throw Error(`Error calling ripgrep: ${cause}`, { cause: error })
@@ -164,7 +219,7 @@ export async function regexSearchFiles(
 	const results: SearchResult[] = []
 	let currentResult: Partial<SearchResult> | null = null
 
-	output.split("\n").forEach((line) => {
+	run.output.split("\n").forEach((line) => {
 		if (line) {
 			try {
 				const parsed = JSON.parse(line)
@@ -203,7 +258,11 @@ export async function regexSearchFiles(
 		: results
 
 	const formatted = formatResults(filteredResults, cwd)
-	return timedOut ? `${formatted}\n\n${timeoutNote()}` : formatted
+	// [SKYCODE] Неполный результат помечаем явно, а не отдаём как полный.
+	const notes: string[] = []
+	if (run.timedOut) { notes.push(timeoutNote()) } else if (run.incomplete && !run.warning) { notes.push(limitNote()) }
+	if (run.warning) { notes.push(run.warning) }
+	return notes.length > 0 ? `${formatted}\n\n${notes.join("\n")}` : formatted
 }
 
 const MAX_RIPGREP_MB = 0.25

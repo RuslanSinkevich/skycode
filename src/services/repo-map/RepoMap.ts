@@ -25,6 +25,10 @@ const MAX_FILE_SIZE = 512 * 1024
 /** Не чаще, чем раз в N мс, перепроверять файлы на диске (stat всех файлов). */
 const REFRESH_INTERVAL_MS = 10_000
 const PARSE_BATCH = 40
+/** Таймаут `rg --files`: зависший процесс не должен держать карту вечно. */
+const LIST_TIMEOUT_MS = 20_000
+/** Сколько stderr rg максимум копить; в сообщение попадает только хвост. */
+const MAX_STDERR_CHARS = 2000
 
 const TREE_SITTER_EXTS = [
 	"js",
@@ -90,21 +94,151 @@ function cachePathFor(cwd: string): string {
 	return path.join(os.homedir(), ".skycode", "repo-map", `${hash}.json`)
 }
 
-async function listSourceFiles(cwd: string): Promise<string[]> {
-	const rg = await getBinaryLocation("rg")
-	const args = ["--files", ...sourceGlobArgs()]
-	return new Promise((resolve, reject) => {
-		const proc = childProcess.spawn(rg, args, { cwd, windowsHide: true })
-		const files: string[] = []
+export function errorMessage(error: unknown): string {
+	return error instanceof Error ? error.message : String(error)
+}
+
+/** Итог прогона rg: чем закончились spawn, таймаут, выход процесса и stderr. */
+export interface RgRunOutcome {
+	spawnError?: string
+	timedOut?: boolean
+	exitCode: number | null
+	exitSignal?: NodeJS.Signals | null
+	stderr?: string
+}
+
+function stderrTail(stderr?: string): string {
+	const tail = (stderr ?? "").replace(/\s+/g, " ").trim().slice(-300)
+	return tail ? `: ${tail}` : ""
+}
+
+/**
+ * Почему результату rg нельзя доверять, или null, если прогон чист.
+ * exit 0 — совпадения/файлы есть, exit 1 — их нет: оба случая надёжны.
+ * Всё остальное (2 — ошибка rg, сигнал — убит, null — не запустился) означает,
+ * что вывод неполный, и «пусто» здесь не равно «в репозитории ничего нет».
+ */
+export function describeRgFailure(outcome: RgRunOutcome): string | null {
+	if (outcome.spawnError) {
+		return `failed to start 'rg': ${outcome.spawnError}`
+	}
+	if (outcome.timedOut) {
+		return "'rg' timed out and was killed"
+	}
+	if (outcome.exitCode !== 0 && outcome.exitCode !== 1) {
+		const how = outcome.exitSignal ? `was killed by ${outcome.exitSignal}` : `exited with code ${outcome.exitCode}`
+		return `'rg' ${how}${stderrTail(outcome.stderr)}`
+	}
+	return null
+}
+
+/**
+ * Запуск rg с посрочным чтением stdout. Резолвится только когда закрылись И
+ * процесс, и stdout — иначе список/совпадения были бы обрезаны.
+ * Возвращает число строк (все, не только сохранённые) и итог прогона.
+ */
+export function runRg(
+	binary: string,
+	args: string[],
+	cwd: string,
+	timeoutMs: number,
+	onLine: (line: string) => void,
+): Promise<{ lines: number; outcome: RgRunOutcome }> {
+	return new Promise((resolve) => {
+		const outcome: RgRunOutcome = { exitCode: null }
+		let stderrText = ""
+		let lines = 0
+		let proc: childProcess.ChildProcessWithoutNullStreams
+		try {
+			proc = childProcess.spawn(binary, args, { cwd, windowsHide: true })
+		} catch (error) {
+			outcome.spawnError = errorMessage(error)
+			resolve({ lines, outcome })
+			return
+		}
+
+		let timer: NodeJS.Timeout | undefined
+		let stopFallback: NodeJS.Timeout | undefined
+		let finished = false
+		let procClosed = false
+		let stdoutClosed = false
+		const finish = () => {
+			if (finished) {
+				return
+			}
+			finished = true
+			if (timer) {
+				clearTimeout(timer)
+			}
+			if (stopFallback) clearTimeout(stopFallback)
+			outcome.stderr = stderrText
+			rl.close()
+			resolve({ lines, outcome })
+		}
+
 		const rl = readline.createInterface({ input: proc.stdout, crlfDelay: Infinity })
 		rl.on("line", (line) => {
-			if (files.length < MAX_FILES && line) {
-				files.push(line.replace(/\\/g, "/"))
+			if (finished) return
+			lines++
+			onLine(line)
+		})
+		rl.on("close", () => {
+			stdoutClosed = true
+			if (procClosed) {
+				finish()
 			}
 		})
-		proc.on("error", reject)
-		rl.on("close", () => resolve(files))
+		// Без обработчиков 'error' на стримах необработанное событие уронит весь процесс.
+		const streamError = (error: Error) => { outcome.spawnError ??= errorMessage(error) }
+		rl.on("error", streamError)
+		proc.stdout?.on("error", streamError)
+		proc.stderr?.on("error", streamError)
+		proc.stderr?.on("data", (chunk: Buffer) => {
+			stderrText = (stderrText + chunk.toString()).slice(-MAX_STDERR_CHARS)
+		})
+		proc.on("error", (error) => {
+			outcome.spawnError ??= errorMessage(error)
+			// Процесс мог не стартовать вовсе ('close' тогда не приходит) — ждать нечего.
+			finish()
+		})
+		proc.on("close", (code, signal) => {
+			procClosed = true
+			outcome.exitCode = code
+			outcome.exitSignal = signal
+			if (stdoutClosed) {
+				finish()
+			}
+		})
+		timer = setTimeout(() => {
+			outcome.timedOut = true
+			stopFallback = setTimeout(finish, 1_000)
+			try { proc.kill() } catch (error) { outcome.spawnError ??= errorMessage(error); finish() }
+		}, timeoutMs)
+		timer.unref?.()
 	})
+}
+
+/** Список файлов от `rg --files`; truncated — если сработал лимит MAX_FILES. */
+export interface FileListResult {
+	files: string[]
+	/** true — файлов больше MAX_FILES, список усечён и не годится для удаления записей. */
+	truncated: boolean
+}
+
+async function listSourceFiles(cwd: string): Promise<FileListResult> {
+	const rg = await getBinaryLocation("rg")
+	const files: string[] = []
+	const { lines, outcome } = await runRg(rg, ["--files", ...sourceGlobArgs()], cwd, LIST_TIMEOUT_MS, (line) => {
+		if (files.length < MAX_FILES && line) {
+			files.push(line.replace(/\\/g, "/"))
+		}
+	})
+	const failure = describeRgFailure(outcome)
+	if (failure) {
+		// Неполный список наружу не отдаём: иначе refresh удалит из карты всё, чего в нём нет.
+		throw new Error(`[RepoMap] ${failure}; file list is incomplete, previous repo map is kept`)
+	}
+	return { files, truncated: lines > MAX_FILES }
 }
 
 export function extendCSharpQuery(parsers: LanguageParser): void {
@@ -155,6 +289,11 @@ export class RepoMap {
 	private cacheLoaded = false
 	private refreshing: Promise<void> | null = null
 	private lastRefreshAt = 0
+	private truncated = false
+
+	get partialWarning(): string | undefined {
+		return this.truncated ? `repo map is partial (more than ${MAX_FILES} source files)` : undefined
+	}
 
 	private constructor(readonly cwd: string) {
 		this.cachePath = cachePathFor(cwd)
@@ -172,9 +311,10 @@ export class RepoMap {
 		if (this.isReady() && Date.now() - this.lastRefreshAt < REFRESH_INTERVAL_MS) {
 			return
 		}
-		this.refreshing = this.refresh().finally(() => {
-			this.refreshing = null
+		this.refreshing = this.refresh().then(() => {
 			this.lastRefreshAt = Date.now()
+		}).finally(() => {
+			this.refreshing = null
 		})
 		return this.refreshing
 	}
@@ -236,13 +376,22 @@ export class RepoMap {
 			this.loadCache()
 		}
 
-		const files = await listSourceFiles(this.cwd)
+		const { files, truncated } = await listSourceFiles(this.cwd)
+		this.truncated = truncated
 		const present = new Set(files)
 		let removed = 0
-		for (const file of [...this.index.files.keys()]) {
-			if (!present.has(file)) {
-				this.index.files.delete(file)
-				removed++
+		if (truncated) {
+			// Список усечён: удалять по нему записи нельзя — карта стала частичной, но не потерянной.
+			Logger.warn(
+				`[RepoMap] more than ${MAX_FILES} source files: the map is partial, ` +
+					`skipped pruning of ${this.index.files.size} cached entries`,
+			)
+		} else {
+			for (const file of [...this.index.files.keys()]) {
+				if (!present.has(file)) {
+					this.index.files.delete(file)
+					removed++
+				}
 			}
 		}
 
