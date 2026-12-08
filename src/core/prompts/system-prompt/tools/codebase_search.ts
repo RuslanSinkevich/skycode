@@ -23,7 +23,7 @@ const generic: SkycodeToolSpec = {
 	id,
 	name: "codebase_search",
 	description:
-		"Fast code discovery without any index: matches the query words against the repository map (classes, methods, functions, SQL procedures/tables with file and line) and ranks text matches by how many query words each file contains (comments and strings too, including Russian). Use it first to locate where something lives; write the query as likely identifiers and domain words (e.g. \"invoice payment schedule\", \"договор поиск\"), not as a question. Then read_file the exact lines it points to.",
+		"Locate code declarations (including SQL) and ranked text matches without an index. Query with likely identifiers and domain words, not a question. Read the returned relevant lines.",
 	parameters: [
 		{
 			name: "query",

@@ -105,15 +105,12 @@ export interface SystemPromptContext {
 		readonly summary?: string // Short summary like "3 modified, 1 untracked"
 	}
 	readonly supportsBrowserUse?: boolean
+	readonly supportsEditorDiagnostics?: boolean
 	readonly mcpHub?: McpHub
 	readonly skills?: SkillMetadata[]
 	readonly focusChainSettings?: FocusChainSettings
 	readonly globalSkycodeRulesFileInstructions?: string
 	readonly localSkycodeRulesFileInstructions?: string
-	readonly localCursorRulesFileInstructions?: string
-	readonly localCursorRulesDirInstructions?: string
-	readonly localWindsurfRulesFileInstructions?: string
-	readonly localAgentsRulesFileInstructions?: string
 	readonly skycodeIgnoreInstructions?: string
 	readonly preferredLanguageInstructions?: string
 	/** [SKYCODE] Включена долговременная память: инструменты remember/forget и блок MEMORY */
@@ -124,10 +121,13 @@ export interface SystemPromptContext {
 	readonly isTesting?: boolean
 	readonly runtimePlaceholders?: Readonly<Record<string, unknown>>
 	readonly yoloModeToggled?: boolean
+	readonly strictPlanModeEnabled?: boolean
 	readonly skycodeWebToolsEnabled?: boolean
 	readonly isMultiRootEnabled?: boolean
 	readonly workspaceRoots?: Array<{ path: string; name: string; vcs?: string }>
 	readonly enableNativeToolCalls?: boolean
+	/** Tools for an explicit workflow in the current conversation, not the default agent catalog. */
+	readonly workflowTools?: readonly SkycodeDefaultTool[]
 	readonly enableParallelToolCalling?: boolean
 	readonly terminalExecutionMode?: "vscodeTerminal" | "backgroundExec"
 	readonly alwaysThinkInPreferredLanguage?: boolean
@@ -280,7 +280,7 @@ export interface VariantSchema {
 export const TASK_PROGRESS_PARAMETER = {
 	name: "task_progress",
 	required: false,
-	instruction: `A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)`,
+	instruction: `Updated Markdown checklist; include as a separate parameter, not inside content or arguments.`,
 	usage: "Checklist here (optional)",
 	dependencies: [SkycodeDefaultTool.TODO],
 }

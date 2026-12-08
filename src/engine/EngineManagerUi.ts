@@ -50,6 +50,7 @@ const KNOWN_MANAGER_MESSAGES = new Set<string>([
 	"Engine control identity mismatch",
 	"Invalid Engine busy status",
 	"Local owner must authorize this workspace before managed launch",
+	"VS Code Engine is paired; use it or stop its access locally before standalone launch",
 	"Local owner must authorize this workspace before managed diagnostics",
 	"A manually launched Engine is already running; stop it locally first",
 	"Only an idle managed Engine can be stopped remotely",

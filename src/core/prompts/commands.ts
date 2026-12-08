@@ -1,146 +1,27 @@
 import type { ApiProviderInfo } from "@/core/api"
+import { CONTINUATION_SUMMARY_GUIDANCE } from "./contextManagement"
 import { getDeepPlanningPrompt } from "./commands/deep-planning"
 
-export const newTaskToolResponse = (willUseNativeTools: boolean) => {
-	const xmlExample = `
-Example:
-<new_task>
-<context>1. Current Work:
-   [Detailed description]
-
-2. Key Technical Concepts:
-   - [Concept 1]
-   - [Concept 2]
-   - [...]
-
-3. Relevant Files and Code:
-   - [File Name 1]
-      - [Summary of why this file is important]
-      - [Summary of the changes made to this file, if any]
-      - [Important Code Snippet]
-   - [File Name 2]
-      - [Important Code Snippet]
-   - [...]
-
-4. Problem Solving:
-   [Detailed description]
-
-5. Pending Tasks and Next Steps:
-   - [Task 1 details & next steps]
-   - [Task 2 details & next steps]
-   - [...]</context>
-</new_task>
+export const newTaskToolResponse = (_willUseNativeTools: boolean) => `<explicit_instructions type="new_task">
+The user requested a new task with preloaded context. Call new_task with the context parameter using the active tool protocol. The user will preview the proposed task before accepting it.
+${CONTINUATION_SUMMARY_GUIDANCE}
+Below is the user's additional input.
+</explicit_instructions>
 `
-
-	return `<explicit_instructions type="new_task">
-The user has explicitly asked you to help them create a new task with preloaded context, which you will generate. The user may have provided instructions or additional information for you to consider when summarizing existing work and creating the context for the new task.
-Irrespective of whether additional information or instructions are given, you are ONLY allowed to respond to this message by calling the new_task tool.${willUseNativeTools ? " You MUST call the new_task tool EVEN if it's not in your existing toolset." : ""}
-
-The new_task tool is defined below:
-
-Description:
-Your task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests and your previous actions. This summary should be thorough in capturing technical details, code patterns, and architectural decisions that would be essential for continuing with the new task.
-The user will be presented with a preview of your generated context and can choose to create a new task or keep chatting in the current conversation.
-
-Parameters:
-- Context: (required) The context to preload the new task with. If applicable based on the current task, this should include:
-  1. Current Work: Describe in detail what was being worked on prior to this request to create a new task. Pay special attention to the more recent messages / conversation.
-  2. Key Technical Concepts: List all important technical concepts, technologies, coding conventions, and frameworks discussed, which might be relevant for the new task.
-  3. Relevant Files and Code: If applicable, enumerate specific files and code sections examined, modified, or created for the task continuation. Pay special attention to the most recent messages and changes.
-  4. Problem Solving: Document problems solved thus far and any ongoing troubleshooting efforts.
-  5. Pending Tasks and Next Steps: Outline all pending tasks that you have explicitly been asked to work on, as well as list the next steps you will take for all outstanding work, if applicable. Include code snippets where they add clarity. For any next steps, include direct quotes from the most recent conversation showing exactly what task you were working on and where you left off. This should be verbatim to ensure there's no information loss in context between tasks.
-${xmlExample}
-Below is the the user's input when they indicated that they wanted to create a new task.
-</explicit_instructions>\n
-`
-}
 
 export const condenseToolResponse = (focusChainSettings?: { enabled: boolean }) =>
 	`<explicit_instructions type="condense">
-The user has explicitly asked you to create a detailed summary of the conversation so far, which will be used to compact the current context window while retaining key information. The user may have provided instructions or additional information for you to consider when summarizing the conversation.
-Irrespective of whether additional information or instructions are given, you are only allowed to respond to this message by calling the condense tool.
-
-The condense tool is defined below:
-
-Description:
-Your task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests and your previous actions. This summary should be thorough in capturing technical details, code patterns, and architectural decisions that would be essential for continuing with the conversation and supporting any continuing tasks.
-The user will be presented with a preview of your generated summary and can choose to use it to compact their context window or keep chatting in the current conversation.
-Users may refer to this tool as 'smol' or 'compact' as well. You should consider these to be equivalent to 'condense' when used in a similar context.
-
-Parameters:
-- Context: (required) The context to continue the conversation with. If applicable based on the current task, this should include:
-  1. Previous Conversation: High level details about what was discussed throughout the entire conversation with the user. This should be written to allow someone to be able to follow the general overarching conversation flow.
-  2. Current Work: Describe in detail what was being worked on prior to this request to compact the context window. Pay special attention to the more recent messages / conversation.
-  3. Key Technical Concepts: List all important technical concepts, technologies, coding conventions, and frameworks discussed, which might be relevant for continuing with this work.
-  4. Relevant Files and Code: If applicable, enumerate specific files and code sections examined, modified, or created for the task continuation. Pay special attention to the most recent messages and changes.
-  5. Problem Solving: Document problems solved thus far and any ongoing troubleshooting efforts.
-  6. Pending Tasks and Next Steps: Outline all pending tasks that you have explicitly been asked to work on, as well as list the next steps you will take for all outstanding work, if applicable. Include code snippets where they add clarity. For any next steps, include direct quotes from the most recent conversation showing exactly what task you were working on and where you left off. This should be verbatim to ensure there's no information loss in context between tasks.
-${
-	focusChainSettings?.enabled
-		? `- task_progress: (required) The current state of the task_progress list, with completed items marked. Important information on this parameter is as follows:
-  1. XML schema matches that of prior task_progress lists.
-  2. All items are retained, with the exact same desciptive content as in prior occurences.
-  3. All completed items are marked as completed.
-  4. The only compenent of this list that can be changed is the completion state of invidiual items in the list`
-		: ""
-}
-
-Usage:
-<condense>
-<context>Your detailed summary</context>
-${focusChainSettings?.enabled ? `<task_progress>task_progress list here</task_progress>` : ""}
-</condense>
-
-Example:
-<condense>
-<context>
-1. Previous Conversation:
-  [Detailed description]
-
-2. Current Work:
-  [Detailed description]
-
-3. Key Technical Concepts:
-  - [Concept 1]
-  - [Concept 2]
-  - [...]
-
-4. Relevant Files and Code:
-  - [File Name 1]
-    - [Summary of why this file is important]
-    - [Summary of the changes made to this file, if any]
-    - [Important Code Snippet]
-  - [File Name 2]
-    - [Important Code Snippet]
-  - [...]
-
-5. Problem Solving:
-  [Detailed description]
-
-6. Pending Tasks and Next Steps:
-  - [Task 1 details & next steps]
-  - [Task 2 details & next steps]
-  - [...]
-</context>
-${
-	focusChainSettings?.enabled
-		? `<task_progress>
-- [x] Set up project structure
-- [x] Install dependencies
-- [ ] Create components
-- [ ] Test application
-</task_progress>`
-		: ""
-}
-</condense>
-
-</explicit_instructions>\n
+The user requested context compaction. Call condense with the context parameter using the active tool protocol. The user will preview the summary before accepting it.
+${CONTINUATION_SUMMARY_GUIDANCE}
+${focusChainSettings?.enabled ? "If task_progress is declared and a checklist exists, include the latest full checklist; preserve verified completion status." : ""}
+Below is the user's additional input.
+</explicit_instructions>
 `
 
 export const newRuleToolResponse = () =>
 	`<explicit_instructions type="new_rule">
 The user has explicitly asked you to help them create a new Skycode rule file inside the .skycoderules top-level directory based on the conversation up to this point in time. The user may have provided instructions or additional information for you to consider when creating the new Skycode rule.
-When creating a new Skycode rule file, you should NOT overwrite or alter an existing Skycode rule file. To create the Skycode rule file you MUST use the new_rule tool. The new_rule tool can be used in either of the PLAN or ACT modes.
+When creating a new Skycode rule file, you should NOT overwrite or alter an existing Skycode rule file. To create the Skycode rule file you MUST use the new_rule tool. Use new_rule only if declared and permitted in the current mode. Otherwise present the proposed rule without writing.
 
 The new_rule tool is defined below:
 

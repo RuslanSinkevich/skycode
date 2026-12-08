@@ -2,11 +2,8 @@ import { isGPT5ModelFamily, isNextGenModelFamily, isNextGenModelProvider } from 
 import { ModelFamily } from "@/shared/prompts"
 import { Logger } from "@/shared/services/Logger"
 import { SkycodeDefaultTool } from "@/shared/tools"
-import { SystemPromptSection } from "../../templates/placeholders"
-import { createVariant } from "../variant-builder"
+import { COMMON_PROMPT_COMPONENTS, createVariant } from "../variant-builder"
 import { validateVariant } from "../variant-validator"
-import { TEMPLATE_OVERRIDES } from "./template"
-import { GENERIC_SYSTEM_INFO } from "../generic/template"
 
 // Type-safe variant configuration using the builder pattern
 export const config = createVariant(ModelFamily.NATIVE_NEXT_GEN)
@@ -30,20 +27,7 @@ export const config = createVariant(ModelFamily.NATIVE_NEXT_GEN)
 		const modelId = providerInfo.model.id.toLowerCase()
 		return !isGPT5ModelFamily(modelId) && isNextGenModelFamily(modelId)
 	})
-	.template(TEMPLATE_OVERRIDES.BASE)
-	.components(
-		SystemPromptSection.AGENT_ROLE,
-		SystemPromptSection.TOOL_USE,
-		SystemPromptSection.ACT_VS_PLAN,
-		SystemPromptSection.TASK_PROGRESS,
-		SystemPromptSection.CAPABILITIES,
-		SystemPromptSection.FEEDBACK,
-		SystemPromptSection.RULES,
-		SystemPromptSection.SYSTEM_INFO,
-		SystemPromptSection.OBJECTIVE,
-		SystemPromptSection.USER_INSTRUCTIONS,
-		SystemPromptSection.SKILLS,
-	)
+	.components(...COMMON_PROMPT_COMPONENTS)
 	.tools(
 		// Strong model (native tool calling): BASH high priority
 		SkycodeDefaultTool.BASH,
@@ -79,25 +63,6 @@ export const config = createVariant(ModelFamily.NATIVE_NEXT_GEN)
 		MODEL_FAMILY: ModelFamily.NATIVE_NEXT_GEN,
 	})
 	.config({})
-	// Override the RULES component with custom template
-	.overrideComponent(SystemPromptSection.RULES, {
-		template: TEMPLATE_OVERRIDES.RULES,
-	})
-	.overrideComponent(SystemPromptSection.TOOL_USE, {
-		template: TEMPLATE_OVERRIDES.TOOL_USE,
-	})
-	.overrideComponent(SystemPromptSection.OBJECTIVE, {
-		template: TEMPLATE_OVERRIDES.OBJECTIVE,
-	})
-	.overrideComponent(SystemPromptSection.ACT_VS_PLAN, {
-		template: TEMPLATE_OVERRIDES.ACT_VS_PLAN,
-	})
-	.overrideComponent(SystemPromptSection.FEEDBACK, {
-		template: TEMPLATE_OVERRIDES.FEEDBACK,
-	})
-	.overrideComponent(SystemPromptSection.SYSTEM_INFO, {
-		template: GENERIC_SYSTEM_INFO,
-	})
 	.build()
 
 // Compile-time validation

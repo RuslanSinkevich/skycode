@@ -79,6 +79,10 @@
 				"title": "Skycode: Open Engine in Browser"
 			},
 			{
+				"command": "skycode.engine.connect",
+				"title": "Skycode: Connect External Agents (MCP)"
+			},
+			{
 				"command": "skycode.engine.stop",
 				"title": "Skycode: Stop Engine API"
 			},

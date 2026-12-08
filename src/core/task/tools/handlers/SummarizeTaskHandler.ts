@@ -113,7 +113,7 @@ export class SummarizeTaskHandler implements IToolHandler, IPartialBlockHandler 
 			// We also impose a limit on the max number of chars these files reads can consume
 			const loadedFilePaths: string[] = []
 			let fileContents = ""
-			const filePathRegex = /9\.\s*(?:Optional\s+)?Required Files:\s*((?:\n\s*-\s*.+)+)/m
+			const filePathRegex = /^(?:#{1,6}\s+)?(?:\d+\.\s*)?(?:Optional\s+)?Required Files:[ \t]*((?:\r?\n[ \t]*-[ \t]+[^\r\n]+)+)/mi
 			const match = context.match(filePathRegex)
 
 			if (match) {
@@ -131,9 +131,9 @@ export class SummarizeTaskHandler implements IToolHandler, IPartialBlockHandler 
 				let filesProcessed = 0
 				let filesLoaded = 0
 				let totalChars = 0
-				const MAX_FILES_LOADED = 8
-				const MAX_FILES_PROCESSED = 10
-				const MAX_CHARS = 100_000
+				const MAX_FILES_LOADED = 3
+				const MAX_FILES_PROCESSED = 6
+				const MAX_CHARS = 16_000
 
 				// Prevents duplicate file reads, if occurs
 				const loadedFiles = new Set<string>()
@@ -173,7 +173,7 @@ export class SummarizeTaskHandler implements IToolHandler, IPartialBlockHandler 
 
 							// Check if adding this file would exceed character limit
 							if (totalChars + fileContent.text.length > MAX_CHARS) {
-								break // exceed our character alotment
+								continue // skip large files; keep their paths in the summary
 							}
 
 							// Track the file read

@@ -193,8 +193,7 @@ export class GeminiHandler implements ApiHandler {
 					}
 					if (part.functionCall) {
 						const functionCall = part.functionCall
-						const args = Object.entries(functionCall.args || {}).filter(([_key, val]) => !!val)
-						if (functionCall.args && args.length > 0) {
+						if (functionCall.name) {
 							yield {
 								type: "tool_calls",
 								id: chunk.responseId,
@@ -202,7 +201,7 @@ export class GeminiHandler implements ApiHandler {
 									function: {
 										id: chunk.responseId,
 										name: functionCall.name,
-										arguments: JSON.stringify(functionCall.args),
+										arguments: JSON.stringify(functionCall.args ?? {}),
 									},
 								},
 								signature: part.thoughtSignature,

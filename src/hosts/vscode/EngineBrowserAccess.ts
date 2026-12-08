@@ -2,6 +2,7 @@ import * as vscode from "vscode"
 import path from "node:path"
 import type { Controller } from "@/core/controller"
 import { startEngineServer } from "@/engine/EngineWebSocketServer"
+import { discoverEnginePairing } from "@/engine/EnginePairing"
 import { createVscodeExternalAgent } from "@/services/external-access/VscodeExternalAgent"
 
 export function registerEngineBrowserAccess(context: vscode.ExtensionContext, controller: Controller, legacyBusy: () => boolean) {
@@ -19,13 +20,21 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 		server = undefined
 		await previous?.close()
 	}
-	const open = async () => {
+	const open = async (mcpOnly = false) => {
 		if (starting || legacyBusy()) {
 			void vscode.window.showWarningMessage("Stop legacy external access before starting the Engine API.")
 			return
 		}
 		if (server) {
-			await vscode.env.openExternal(vscode.Uri.parse(server.url + "/#token=" + server.token))
+			if (mcpOnly) {
+				void vscode.window.showInformationMessage(
+					server.agentToken
+						? "Skycode MCP is already connected to this editor."
+						: "Stop browser-only Engine access before connecting MCP.",
+				)
+			} else {
+				await vscode.env.openExternal(vscode.Uri.parse(server.url + "/#token=" + server.token))
+			}
 			return
 		}
 		const workspace = root()
@@ -34,21 +43,31 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 			return
 		}
 		const selected = await vscode.window.showWarningMessage(
-			"Enable Skycode Engine browser access?",
+			mcpOnly ? "Connect external agents to this Skycode editor?" : "Enable Skycode Engine browser access?",
 			{
 				modal: true,
-				detail: "The loopback browser session can use the same controller, settings, files and tools as this window. Keep its token private. The optional MCP adapter uses a separate restricted token and requires local launch consent. Stop the Engine API to revoke access.",
+				detail: mcpOnly
+					? "Use the existing editor controller through a restricted local MCP token. Task launch and tool approvals remain local. Stop the Engine API to revoke access."
+					: "The loopback browser session can use the same controller, settings, files and tools as this window. Keep its token private. The optional MCP adapter uses a separate restricted token and requires local launch consent. Stop the Engine API to revoke access.",
 			},
-			"Browser only",
-			"Browser and MCP",
+			...(mcpOnly ? ["Connect MCP"] : ["Browser only", "Browser and MCP"]),
 		)
 		if (!selected || starting || server || legacyBusy() || !vscode.workspace.isTrusted || root() !== workspace) return
 		const version = revision
 		starting = true
 		const valid = () => version === revision && vscode.workspace.isTrusted && root() === workspace
 		try {
+			// Do not attach a second writer to a workspace with a standalone pairing.
+			// Stale or invalid pairing records require local resolution, not silent fallback.
+			if (await discoverEnginePairing(workspace, "standalone")) {
+				void vscode.window.showWarningMessage(
+					"Standalone Skycode Engine is paired to this workspace. Stop it locally before connecting the editor.",
+				)
+				return
+			}
+			if (!valid() || legacyBusy()) return
 			const launcher =
-				selected === "Browser and MCP"
+				selected === "Browser and MCP" || selected === "Connect MCP"
 					? createVscodeExternalAgent(
 							controller,
 							workspace,
@@ -77,7 +96,7 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 				return
 			}
 			server = started
-			await vscode.env.openExternal(vscode.Uri.parse(started.url + "/#token=" + started.token))
+			if (!mcpOnly) await vscode.env.openExternal(vscode.Uri.parse(started.url + "/#token=" + started.token))
 			if (started.agentToken) {
 				const action = await vscode.window.showInformationMessage(
 					"Skycode MCP access enabled.",
@@ -102,7 +121,8 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 		}
 	}
 	context.subscriptions.push(
-		vscode.commands.registerCommand("skycode.engine.openBrowser", open),
+		vscode.commands.registerCommand("skycode.engine.openBrowser", () => open()),
+		vscode.commands.registerCommand("skycode.engine.connect", () => open(true)),
 		vscode.commands.registerCommand("skycode.engine.stop", stop),
 		vscode.workspace.onDidChangeWorkspaceFolders(() => {
 			void stop()

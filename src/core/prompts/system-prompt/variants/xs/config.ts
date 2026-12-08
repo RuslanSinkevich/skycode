@@ -2,12 +2,8 @@ import { isLocalModel } from "@utils/model-utils"
 import { ModelFamily } from "@/shared/prompts"
 import { Logger } from "@/shared/services/Logger"
 import { SkycodeDefaultTool } from "@/shared/tools"
-import { SystemPromptSection } from "../../templates/placeholders"
-import { createVariant } from "../variant-builder"
+import { COMMON_PROMPT_COMPONENTS, createVariant } from "../variant-builder"
 import { validateVariant } from "../variant-validator"
-import { xsComponentOverrides } from "./overrides"
-import { baseTemplate } from "./template"
-import { GENERIC_SYSTEM_INFO } from "../generic/template"
 
 // Type-safe variant configuration using the builder pattern
 export const config = createVariant(ModelFamily.XS)
@@ -28,24 +24,12 @@ export const config = createVariant(ModelFamily.XS)
 		// Match compact local models
 		return providerInfo.customPrompt === "compact"
 	})
-	.template(baseTemplate)
-	.components(
-		SystemPromptSection.AGENT_ROLE,
-		SystemPromptSection.TOOL_USE,
-		SystemPromptSection.RULES,
-		SystemPromptSection.ACT_VS_PLAN,
-		SystemPromptSection.CAPABILITIES,
-		SystemPromptSection.EDITING_FILES,
-		SystemPromptSection.OBJECTIVE,
-		SystemPromptSection.MCP,
-		SystemPromptSection.SYSTEM_INFO,
-		SystemPromptSection.USER_INSTRUCTIONS,
-		SystemPromptSection.SKILLS,
-	)
+	.components(...COMMON_PROMPT_COMPONENTS)
 	.tools(
 		SkycodeDefaultTool.FILE_READ,
 		SkycodeDefaultTool.READ_SYMBOL,
-		SkycodeDefaultTool.FILE_NEW, // only for creating new files
+		SkycodeDefaultTool.FILE_NEW,
+		SkycodeDefaultTool.FILE_EDIT, // compact alone supports normal edits; lightweight filters this out
 		SkycodeDefaultTool.DELETE_BLOCK, // simplified edit: delete by query
 		SkycodeDefaultTool.REPLACE_TEXT, // simplified edit: find & replace
 		SkycodeDefaultTool.CODEBASE_SEARCH,
@@ -65,30 +49,6 @@ export const config = createVariant(ModelFamily.XS)
 	)
 	.placeholders({
 		MODEL_FAMILY: ModelFamily.XS,
-	})
-	.overrideComponent(SystemPromptSection.AGENT_ROLE, {
-		template: xsComponentOverrides.AGENT_ROLE,
-	})
-	.overrideComponent(SystemPromptSection.TOOL_USE, {
-		template: xsComponentOverrides.TOOL_USE,
-	})
-	.overrideComponent(SystemPromptSection.RULES, {
-		template: xsComponentOverrides.RULES,
-	})
-	.overrideComponent(SystemPromptSection.ACT_VS_PLAN, {
-		template: xsComponentOverrides.ACT_VS_PLAN,
-	})
-	.overrideComponent(SystemPromptSection.CAPABILITIES, {
-		template: xsComponentOverrides.CAPABILITIES,
-	})
-	.overrideComponent(SystemPromptSection.OBJECTIVE, {
-		template: xsComponentOverrides.OBJECTIVE,
-	})
-	.overrideComponent(SystemPromptSection.EDITING_FILES, {
-		template: xsComponentOverrides.EDITING_FILES,
-	})
-	.overrideComponent(SystemPromptSection.SYSTEM_INFO, {
-		template: GENERIC_SYSTEM_INFO,
 	})
 	.config({})
 	.build()

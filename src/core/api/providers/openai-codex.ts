@@ -77,7 +77,7 @@ export class OpenAiCodexHandler implements ApiHandler {
 		// Subscription-based: no per-token costs
 		const out: ApiStreamUsageChunk = {
 			type: "usage",
-			inputTokens: totalInputTokens,
+			inputTokens: Math.max(0, totalInputTokens - cacheReadTokens - cacheWriteTokens),
 			outputTokens: totalOutputTokens,
 			cacheWriteTokens,
 			cacheReadTokens,

@@ -2,11 +2,8 @@ import { isGPT5ModelFamily, isGPT51Model, isGPT52Model, isNextGenModelProvider }
 import { ModelFamily } from "@/shared/prompts"
 import { Logger } from "@/shared/services/Logger"
 import { SkycodeDefaultTool } from "@/shared/tools"
-import { SystemPromptSection } from "../../templates/placeholders"
-import { createVariant } from "../variant-builder"
+import { COMMON_PROMPT_COMPONENTS, createVariant } from "../variant-builder"
 import { validateVariant } from "../variant-validator"
-import { GPT_5_TEMPLATE_OVERRIDES } from "./template"
-import { GENERIC_SYSTEM_INFO } from "../generic/template"
 
 // Type-safe variant configuration using the builder pattern
 export const config = createVariant(ModelFamily.NATIVE_GPT_5)
@@ -43,20 +40,7 @@ export const config = createVariant(ModelFamily.NATIVE_GPT_5)
 			isNextGenModelProvider(providerInfo)
 		)
 	})
-	.template(GPT_5_TEMPLATE_OVERRIDES.BASE)
-	.components(
-		SystemPromptSection.AGENT_ROLE,
-		SystemPromptSection.TOOL_USE,
-		SystemPromptSection.TASK_PROGRESS,
-		SystemPromptSection.ACT_VS_PLAN,
-		SystemPromptSection.CAPABILITIES,
-		SystemPromptSection.FEEDBACK,
-		SystemPromptSection.RULES,
-		SystemPromptSection.SYSTEM_INFO,
-		SystemPromptSection.OBJECTIVE,
-		SystemPromptSection.USER_INSTRUCTIONS,
-		SystemPromptSection.SKILLS,
-	)
+	.components(...COMMON_PROMPT_COMPONENTS)
 	.tools(
 		SkycodeDefaultTool.BASH,
 		SkycodeDefaultTool.CHECK_BACKGROUND,
@@ -87,28 +71,6 @@ export const config = createVariant(ModelFamily.NATIVE_GPT_5)
 		MODEL_FAMILY: ModelFamily.NATIVE_GPT_5,
 	})
 	.config({})
-	// Override the RULES component with custom template
-	.overrideComponent(SystemPromptSection.RULES, {
-		template: GPT_5_TEMPLATE_OVERRIDES.RULES,
-	})
-	.overrideComponent(SystemPromptSection.TOOL_USE, {
-		template: GPT_5_TEMPLATE_OVERRIDES.TOOL_USE,
-	})
-	.overrideComponent(SystemPromptSection.ACT_VS_PLAN, {
-		template: GPT_5_TEMPLATE_OVERRIDES.ACT_VS_PLAN,
-	})
-	.overrideComponent(SystemPromptSection.OBJECTIVE, {
-		template: GPT_5_TEMPLATE_OVERRIDES.OBJECTIVE,
-	})
-	.overrideComponent(SystemPromptSection.FEEDBACK, {
-		template: GPT_5_TEMPLATE_OVERRIDES.FEEDBACK,
-	})
-	.overrideComponent(SystemPromptSection.EDITING_FILES, {
-		enabled: false,
-	})
-	.overrideComponent(SystemPromptSection.SYSTEM_INFO, {
-		template: GENERIC_SYSTEM_INFO,
-	})
 	.build()
 
 // Compile-time validation

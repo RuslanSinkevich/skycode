@@ -11,6 +11,7 @@ const STANDARD_PLACEHOLDER_KEYS = Object.values(STANDARD_PLACEHOLDERS)
 
 export class PromptBuilder {
 	private templateEngine: TemplateEngine
+	private budget: Record<string, number> = {}
 
 	constructor(
 		private variant: PromptVariant,
@@ -24,8 +25,24 @@ export class PromptBuilder {
 		const componentSections = await this.buildComponents()
 		const placeholderValues = this.preparePlaceholders(componentSections)
 		const prompt = this.templateEngine.resolve(this.variant.baseTemplate, this.context, placeholderValues)
-		return this.postProcess(prompt)
+		const result = this.postProcess(prompt)
+		const sourceKeys = [
+			"globalSkycodeRulesFileInstructions", "localSkycodeRulesFileInstructions",
+			"skycodeIgnoreInstructions", "preferredLanguageInstructions",
+		] as const
+		const servers = (this.context.mcpHub?.getServers() ?? []).filter(server => !server.disabled && server.status === "connected")
+		this.budget = {
+			baseChars: result.length,
+			...Object.fromEntries(Object.entries(componentSections).map(([id, value]) => [id, value.length])),
+			...Object.fromEntries(sourceKeys.map(key => [key, this.context[key]?.length ?? 0])),
+			mcpServers: servers.length,
+			mcpToolCount: servers.reduce((sum, server) => sum + (server.tools?.length ?? 0), 0),
+			skillsCount: this.context.skills?.length ?? 0,
+		}
+		return result
 	}
+
+	getBudget(): Record<string, number> { return { ...this.budget } }
 
 	private async buildComponents(): Promise<Record<string, string>> {
 		const sections: Record<string, string> = {}
@@ -162,12 +179,8 @@ export class PromptBuilder {
 		const title = `## ${config.id}`
 		const description = [`Description: ${config.description}`]
 
-		if (!config.parameters?.length) {
-			config.parameters = []
-		}
-
-		// Clone parameters to avoid mutating original
-		const params = [...config.parameters]
+		// Never mutate shared tool declarations during a request.
+		const params = [...(config.parameters ?? [])]
 
 		// Filter parameters based on dependencies and contextRequirements
 		const filteredParams = params.filter((p) => {
@@ -225,7 +238,7 @@ export class PromptBuilder {
 		usageSection.push(usageTag)
 
 		// Add parameter usage tags
-		for (const param of params) {
+		for (const param of params.filter(p => p.required)) {
 			const usage = param.usage || ""
 			usageSection.push(`<${param.name}>${usage}</${param.name}>`)
 		}

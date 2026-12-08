@@ -108,6 +108,14 @@ export class ExplorationTrace {
 		this.add(`stage=provider code=stream-observation request=${request} finish=${finish} ${values.join(" ")}`)
 	}
 
+	/** Fixed internal metric names and numeric sizes only; never include prompt contents. */
+	contextBudget(request: number, code: "prompt-budget" | "environment-budget", metrics: Record<string, number>): void {
+		const fields = Object.entries(metrics).filter(([key, value]) =>
+			/^[A-Za-z_]{1,48}$/.test(key) && Number.isSafeInteger(value) && value >= 0)
+			.map(([key, value]) => key + "=" + value)
+		this.add(`stage=context code=${code} request=${request} ${fields.join(" ")}`)
+	}
+
 	guard(request: number, consecutive: number, limit: number): void {
 		this.add(`stage=exploration code=guard-nudge request=${request} streak=${consecutive} limit=${limit}`)
 	}

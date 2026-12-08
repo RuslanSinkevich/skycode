@@ -1,3 +1,4 @@
+import { compactEnvironmentHistory } from "@core/task/environmentDetailsDiff"
 import { Anthropic } from "@anthropic-ai/sdk"
 import { ApiHandler } from "@core/api"
 import { formatResponse } from "@core/prompts/responses"
@@ -318,7 +319,7 @@ export class ContextManager {
 		return {
 			conversationHistoryDeletedRange: conversationHistoryDeletedRange,
 			updatedConversationHistoryDeletedRange: updatedConversationHistoryDeletedRange,
-			truncatedConversationHistory: truncatedConversationHistory,
+			truncatedConversationHistory: compactEnvironmentHistory(truncatedConversationHistory),
 		}
 	}
 

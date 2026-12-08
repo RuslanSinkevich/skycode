@@ -3,11 +3,9 @@ import { Logger } from "@/shared/services/Logger"
 import { SkycodeDefaultTool } from "@/shared/tools"
 import { isHermesModelFamily } from "@/utils/model-utils"
 import { SystemPromptSection } from "../../templates/placeholders"
-import { createVariant } from "../variant-builder"
+import { COMMON_PROMPT_COMPONENTS, createVariant } from "../variant-builder"
 import { validateVariant } from "../variant-validator"
 import { hermesComponentOverrides } from "./overrides"
-import { baseTemplate } from "./template"
-import { GENERIC_SYSTEM_INFO } from "../generic/template"
 
 export const config = createVariant(ModelFamily.HERMES)
 	.description("Prompt optimized for Hermes-4 model with advanced agentic capabilities.")
@@ -21,21 +19,7 @@ export const config = createVariant(ModelFamily.HERMES)
 		const modelId = context.providerInfo.model.id
 		return isHermesModelFamily(modelId)
 	})
-	.template(baseTemplate)
-	.components(
-		SystemPromptSection.AGENT_ROLE,
-		SystemPromptSection.TOOL_USE,
-		SystemPromptSection.RULES,
-		SystemPromptSection.ACT_VS_PLAN,
-		SystemPromptSection.CAPABILITIES,
-		SystemPromptSection.EDITING_FILES,
-		SystemPromptSection.MCP,
-		SystemPromptSection.TASK_PROGRESS,
-		SystemPromptSection.SYSTEM_INFO,
-		SystemPromptSection.OBJECTIVE,
-		SystemPromptSection.USER_INSTRUCTIONS,
-		SystemPromptSection.SKILLS,
-	)
+	.components(...COMMON_PROMPT_COMPONENTS)
 	.tools(
 		SkycodeDefaultTool.FILE_READ,
 		SkycodeDefaultTool.READ_SYMBOL,
@@ -69,16 +53,7 @@ export const config = createVariant(ModelFamily.HERMES)
 		MODEL_FAMILY: "hermes",
 	})
 	.config({})
-	// Apply Hermes-specific component overrides
 	.overrideComponent(SystemPromptSection.AGENT_ROLE, hermesComponentOverrides[SystemPromptSection.AGENT_ROLE])
-	.overrideComponent(SystemPromptSection.TOOL_USE, hermesComponentOverrides[SystemPromptSection.TOOL_USE])
-	.overrideComponent(SystemPromptSection.OBJECTIVE, hermesComponentOverrides[SystemPromptSection.OBJECTIVE])
-	.overrideComponent(SystemPromptSection.RULES, hermesComponentOverrides[SystemPromptSection.RULES])
-	.overrideComponent(SystemPromptSection.TASK_PROGRESS, hermesComponentOverrides[SystemPromptSection.TASK_PROGRESS])
-	.overrideComponent(SystemPromptSection.MCP, hermesComponentOverrides[SystemPromptSection.MCP])
-	.overrideComponent(SystemPromptSection.SYSTEM_INFO, {
-		template: GENERIC_SYSTEM_INFO,
-	})
 	.build()
 
 // Compile-time validation

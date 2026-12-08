@@ -7,6 +7,22 @@ import type { ConfigOverride, PromptVariant, SystemPromptContext } from "../type
  * Type-safe builder for creating prompt variants
  * Provides compile-time validation and IntelliSense support
  */
+// Shared behavioral policy; model profiles select tools and protocol, not separate rules.
+export const COMMON_PROMPT_COMPONENTS: readonly SystemPromptSection[] = [
+	SystemPromptSection.AGENT_ROLE,
+	SystemPromptSection.ACT_VS_PLAN,
+	SystemPromptSection.RULES,
+	SystemPromptSection.OBJECTIVE,
+	SystemPromptSection.CAPABILITIES,
+	SystemPromptSection.EDITING_FILES,
+	SystemPromptSection.TOOL_USE,
+	SystemPromptSection.TASK_PROGRESS,
+	SystemPromptSection.MCP,
+	SystemPromptSection.SKILLS,
+	SystemPromptSection.SYSTEM_INFO,
+	SystemPromptSection.USER_INSTRUCTIONS,
+]
+
 export class VariantBuilder {
 	private variant: Partial<PromptVariant> = {}
 

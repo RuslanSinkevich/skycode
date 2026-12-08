@@ -168,3 +168,30 @@ describe("rule loading with paths frontmatter", () => {
 		}
 	})
 })
+
+describe("native Skycode workspace scoping", () => {
+	it("loads only the active workspace and matching paths while preserving universal critical rules", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "skycode-native-rules-"))
+		try {
+			const files = ["main.md", "backend.md", "frontend.md", "liquibase.md"]
+			await fs.writeFile(path.join(dir, files[0]), "---\npriority: critical\n---\n\nApproval required")
+			await fs.writeFile(path.join(dir, files[1]), '---\npaths:\n  - "backend/**/*.cs"\n---\n\nBackend rule')
+			await fs.writeFile(path.join(dir, files[2]), '---\npaths:\n  - "client-new/**/*.{ts,tsx,jsx}"\n---\n\nFrontend rule')
+			await fs.writeFile(path.join(dir, files[3]), '---\nworkspace: ConsumerCRM\npaths:\n  - "database/liquibase/**/*.xml"\n  - "database/liquibase/**/*.sql"\n---\n\nLiquibase rule')
+			const toggles = Object.fromEntries(files.map(file => [path.join(dir, file), true]))
+			const load = (workspace: string, paths: string[]) => getRuleFilesTotalContentWithMetadata(files, dir, toggles, { evaluationContext: { workspace, paths } })
+			const skycode = await load("skycode", ["src/core/task/index.ts"])
+			expect(skycode.content).to.contain("Approval required")
+			expect(skycode.content).not.to.contain("Backend rule")
+			expect(skycode.content).not.to.contain("Frontend rule")
+			expect(skycode.content).not.to.contain("Liquibase rule")
+			expect(skycode.criticalContent).to.equal("Approval required")
+			expect((await load("ConsumerCRM", ["backend/Api/Controllers/Users.cs"])).content).to.contain("Backend rule")
+			expect((await load("ConsumerCRM", ["client-new/src/App.tsx"])).content).to.contain("Frontend rule")
+			expect((await load("ConsumerCRM", ["database/liquibase/v1/change.xml"])).content).to.contain("Liquibase rule")
+			expect((await load("skycode", ["database/liquibase/v1/change.sql"])).content).not.to.contain("Liquibase rule")
+		} finally {
+			await fs.rm(dir, { recursive: true, force: true })
+		}
+	})
+})

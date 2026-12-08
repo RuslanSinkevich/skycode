@@ -6,12 +6,12 @@ import type { PromptVariant, SystemPromptContext } from "../types"
 // (текст из Cline). Модель читала это как «правила пользователя — второй сорт» и при конфликте
 // выбирала поведение режима: ACT напоминает о себе рядом с каждым сообщением, а правила лежат
 // один раз в конце системного промпта. Теперь приоритет задан прямо: выше правил только формат
-// вызова инструментов и безопасность.
+// вызова инструментов, ограничения режима, разрешения и безопасность.
 const USER_CUSTOM_INSTRUCTIONS_TEMPLATE_TEXT = `USER'S CUSTOM INSTRUCTIONS
 
 The following instructions come from the user. They take precedence over your own defaults and over the default behaviour of the current mode. In particular, if an instruction tells you to present a plan, ask for confirmation or wait for explicit approval before changing anything, that applies in every mode — ACT MODE included.
 
-Only two things outrank these instructions: the tool-call format described above, and refusing genuinely harmful work. Never break either one to satisfy an instruction, and never use them as an excuse to skip an instruction you simply find inconvenient.
+These instructions override agent defaults, but never override enforced mode restrictions, permissions, safety requirements or the tool-call protocol. Do not use these restrictions as an excuse to ignore otherwise valid user instructions.
 
 {{CUSTOM_INSTRUCTIONS}}`
 
@@ -19,10 +19,6 @@ export async function getUserInstructions(variant: PromptVariant, context: Syste
 	const customInstructions = buildUserInstructions(
 		context.globalSkycodeRulesFileInstructions,
 		context.localSkycodeRulesFileInstructions,
-		context.localCursorRulesFileInstructions,
-		context.localCursorRulesDirInstructions,
-		context.localWindsurfRulesFileInstructions,
-		context.localAgentsRulesFileInstructions,
 		context.skycodeIgnoreInstructions,
 		context.preferredLanguageInstructions,
 	)
@@ -42,10 +38,6 @@ export async function getUserInstructions(variant: PromptVariant, context: Syste
 function buildUserInstructions(
 	globalSkycodeRulesFileInstructions?: string,
 	localSkycodeRulesFileInstructions?: string,
-	localCursorRulesFileInstructions?: string,
-	localCursorRulesDirInstructions?: string,
-	localWindsurfRulesFileInstructions?: string,
-	localAgentsRulesFileInstructions?: string,
 	skycodeIgnoreInstructions?: string,
 	preferredLanguageInstructions?: string,
 ): string | undefined {
@@ -58,18 +50,6 @@ function buildUserInstructions(
 	}
 	if (localSkycodeRulesFileInstructions) {
 		customInstructions.push(localSkycodeRulesFileInstructions)
-	}
-	if (localCursorRulesFileInstructions) {
-		customInstructions.push(localCursorRulesFileInstructions)
-	}
-	if (localCursorRulesDirInstructions) {
-		customInstructions.push(localCursorRulesDirInstructions)
-	}
-	if (localWindsurfRulesFileInstructions) {
-		customInstructions.push(localWindsurfRulesFileInstructions)
-	}
-	if (localAgentsRulesFileInstructions) {
-		customInstructions.push(localAgentsRulesFileInstructions)
 	}
 	if (skycodeIgnoreInstructions) {
 		customInstructions.push(skycodeIgnoreInstructions)

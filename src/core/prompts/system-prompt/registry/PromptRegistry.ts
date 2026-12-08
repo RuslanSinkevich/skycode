@@ -74,33 +74,23 @@ export class PromptRegistry {
 			this.loadVariants()
 		}
 
-		// Lightweight mode: force XS variant for weak models (user-toggled)
-		if (context.lightweightMode) {
-			Logger.log("Lightweight mode enabled, forcing XS variant")
+		// Standard and compact profiles are independent of model family and version.
+		if (context.lightweightMode || context.providerInfo?.customPrompt === "compact") {
 			return ModelFamily.XS
 		}
-
-		// Ensure providerInfo and model ID are available
-		if (context.providerInfo?.model?.id) {
-			// Loop through all registered variants to find the first one that matches
-			for (const [_, v] of this.variants.entries()) {
-				try {
-					if (v.matcher(context)) {
-						return v.family
-					}
-				} catch {
-					// Continue to next variant if matcher throws
-				}
-			}
-		}
-		// Fallback to generic variant if no match found
-		Logger.log("No matching variant found, falling back to generic")
 		return ModelFamily.GENERIC
 	}
 	/**
 	 * Get prompt by matching against all registered variants
 	 */
 	async get(context: SystemPromptContext): Promise<string> {
+		const result = await this.getWithTools(context)
+		this.nativeTools = result.tools // legacy callers only; runtime requests use the local result
+		return result.systemPrompt
+	}
+
+	/** Build prompt and tool declarations as one request-local result. */
+	async getWithTools(context: SystemPromptContext): Promise<{ systemPrompt: string; tools: SkycodeTool[] | undefined; budget: Record<string, number> }> {
 		await this.load()
 
 		const family = this.getModelFamily(context)
@@ -134,11 +124,10 @@ export class PromptRegistry {
 			)
 		}
 
-		// Hacky way to get native tools for the current variant - it's bad and ugly
-		this.nativeTools = SkycodeToolSet.getNativeTools(variant, context)
-
+		const tools = SkycodeToolSet.getNativeTools(variant, context)
 		const builder = new PromptBuilder(variant, context, this.components)
-		return await builder.build()
+		const systemPrompt = await builder.build()
+		return { systemPrompt, tools, budget: builder.getBudget() }
 	}
 
 	/**

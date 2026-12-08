@@ -33,6 +33,7 @@ import { use_skill_variants } from "./use_skill"
 import { web_fetch_variants } from "./web_fetch"
 import { web_search_variants } from "./web_search"
 import { write_to_file_variants } from "./write_to_file"
+import { workflow_tool_variants } from "./workflow"
 
 /**
  * Registers all tool variants with the SkycodeToolSet provider.
@@ -59,6 +60,7 @@ export function registerSkycodeToolSets(): void {
 		...list_files_variants,
 		...load_mcp_documentation_variants,
 		...new_task_variants,
+		...workflow_tool_variants,
 		...plan_mode_respond_variants,
 		...read_file_variants,
 		...read_symbol_variants,

@@ -1,7 +1,7 @@
 
 import * as path from "path"
 import pWaitFor from "p-wait-for"
-import { getContextWindowInfo } from "@core/context/context-management/context-window-utils"
+import { getAutoCompactThresholdTokens, getContextWindowInfo } from "@core/context/context-management/context-window-utils"
 import { extractChangelog } from "@core/context/SessionChangelog"
 import { isMultiRootEnabled } from "@core/workspace/multi-root-utils"
 import type { WorkspaceRootManager } from "@core/workspace/WorkspaceRootManager"
@@ -18,7 +18,6 @@ import { combineCommandSequences } from "@shared/combineCommandSequences"
 import type { SkycodeMessage } from "@shared/ExtensionMessage"
 import type { HistoryItem } from "@shared/HistoryItem"
 import type { Mode } from "@shared/storage/types"
-import { isClaude4PlusModelFamily, isGPT5ModelFamily } from "@utils/model-utils"
 import { arePathsEqual, getDesktopDir } from "@utils/path"
 import { filterExistingFiles } from "@utils/tabFiltering"
 import { HostProvider } from "@/hosts/host-provider"
@@ -30,6 +29,7 @@ import {
 	capTerminalOutput,
 	deletedRangeToKey,
 	ENV_TIME_INTERVAL_MS,
+	formatEnvState,
 	type EnvSectionCache,
 	type EnvSectionInput,
 	selectEnvSections,
@@ -45,6 +45,8 @@ export interface EnvironmentDetailsContext {
 		envDetailsCache?: EnvSectionCache
 		/** [SKYCODE] Счётчик перезаписей истории (TaskState.historyGeneration). */
 		historyGeneration?: number
+		apiRequestCount?: number
+		explorationTrace?: Pick<import("./explorationTrace").ExplorationTrace, "contextBudget">
 	}
 	stateManager: StateManager
 	/** [SKYCODE] Режим задачи (у каждой вкладки свой), а не глобальный. */
@@ -133,9 +135,10 @@ export async function buildEnvironmentDetails(
 		const timeZone = formatter.resolvedOptions().timeZone
 		const timeZoneOffset = -now.getTimezoneOffset() / 60
 		const timeZoneOffsetStr = `${timeZoneOffset >= 0 ? "+" : ""}${timeZoneOffset}:00`
-		details += `# Current Time\n${formatter.format(now)} (${timeZone}, UTC${timeZoneOffsetStr})`
-		details += "\n\n# Current Mode"
-		details += "\nCHAT MODE (conversational - answer from knowledge, use tools ONLY if user explicitly asks)"
+		details += formatEnvState("time", `# Current Time\n${formatter.format(now)} (${timeZone}, UTC${timeZoneOffsetStr})`)
+		details += formatEnvState("mode", "# Current Mode\nCHAT MODE (use read-only tools only if explicitly requested)")
+		// Returning to another mode must refresh editor and workspace state.
+		ctx.taskState.envDetailsCache = undefined
 		return `<environment_details>\n${details.trim()}\n</environment_details>`
 	}
 
@@ -144,11 +147,11 @@ export async function buildEnvironmentDetails(
 	const addCached = (key: string, body: string, opts: Partial<EnvSectionInput> = {}) => {
 		items.push({ key, body, ...opts })
 	}
-	const addAlways = (body: string) => {
-		items.push({ key: `dyn${items.length}`, body, always: true })
+	const addAlways = (body: string, key: string) => {
+		items.push({ key, body, always: true })
 	}
 
-	addCached("roots", formatWorkspaceRootsSection(ctx))
+	addCached("roots", formatWorkspaceRootsSection(ctx), { clearBody: "\n\n# Workspace Roots\n(single workspace)" })
 
 	details = `\n\n# ${host.platform} Visible Files`
 	const rawVisiblePaths = (await HostProvider.window.getVisibleTabs({})).paths
@@ -219,7 +222,7 @@ export async function buildEnvironmentDetails(
 			}
 		}
 	}
-	addAlways(terminalDetails)
+	addAlways(terminalDetails, "terminalEvents")
 
 	let userTerminalsDetails = ""
 	try {
@@ -235,10 +238,10 @@ export async function buildEnvironmentDetails(
 	} catch {
 		// Silently ignore errors accessing user terminals
 	}
-	addCached("userTerminals", userTerminalsDetails)
+	addCached("userTerminals", userTerminalsDetails, { clearBody: "\n\n# User Terminals\n(None)" })
 
 	if (ctx.backgroundCommandSummary) {
-		addAlways(`\n\n# Background Commands\n${ctx.backgroundCommandSummary}`)
+		addAlways(`\n\n# Background Commands\n${ctx.backgroundCommandSummary}`, "backgroundCommands")
 	}
 
 	const recentlyModifiedFiles = ctx.fileContextTracker.getAndClearRecentlyModifiedFiles()
@@ -248,7 +251,7 @@ export async function buildEnvironmentDetails(
 		for (const filePath of recentlyModifiedFiles) {
 			modified += `\n${filePath}`
 		}
-		addAlways(modified)
+		addAlways(modified, "modifiedFiles")
 	}
 
 	const now = new Date()
@@ -266,9 +269,7 @@ export async function buildEnvironmentDetails(
 	const timeZoneOffsetStr = `${timeZoneOffset >= 0 ? "+" : ""}${timeZoneOffset}:00`
 	// [SKYCODE] Время — на первом ходу и затем не чаще раза в 10 минут
 	// [SKYCODE] Подрезка контекста: крупные блоки, которые модель может освободить (release)
-	if (ctx.contextLedger) {
-		addCached("contextLedger", `\n\n${ctx.contextLedger}`)
-	}
+	addCached("contextLedger", ctx.contextLedger ? `\n\n${ctx.contextLedger}` : "", { clearBody: "\n\n# Context\n(No current releasable entries)" })
 
 	addCached("time", `\n\n# Current Time\n${formatter.format(now)} (${timeZone}, UTC${timeZoneOffsetStr})`, {
 		minIntervalMs: ENV_TIME_INTERVAL_MS,
@@ -301,23 +302,15 @@ export async function buildEnvironmentDetails(
 		if (isDesktop) {
 			details += "(Desktop files not shown automatically. Use list_files to explore if needed.)"
 		} else {
-			const [files, didHitLimit] = await listFiles(ctx.cwd, true, 200)
-			const result = formatResponse.formatFilesList(ctx.cwd, files, didHitLimit, ctx.skycodeIgnoreController)
-			details += result
-
-			// [SKYCODE] Карта репозитория: самые важные файлы и их объявления (tree-sitter,
-			// без векторного индекса). Не задерживает задачу — если карта ещё строится, её
-			// просто нет в этом сообщении, а codebase_search всё равно работает.
-			try {
-				const overview = await RepoMap.for(ctx.cwd).overviewForPrompt()
-				if (overview) {
-					details +=
-						"\n\n# Repository Map (most-referenced files and their declarations; line: declaration)\n" +
-						"Use codebase_search to find more symbols, then read_file the exact lines.\n" +
-						overview
-				}
-			} catch {
-				// карта — подсказка, без неё задача работает как раньше
+			// A concise tree plus a symbol map is sufficient for orientation. Do not
+			// preload a deep recursive listing when a usable map is available.
+			let overview: string | null = null
+			try { overview = await RepoMap.for(ctx.cwd).overviewForPrompt(4000) } catch { /* optional */ }
+			const [files, didHitLimit] = await listFiles(ctx.cwd, !overview, overview ? 60 : 100)
+			details += formatResponse.formatFilesList(ctx.cwd, files, didHitLimit, ctx.skycodeIgnoreController)
+			if (overview) {
+				details += "\n\n# Repository Map (selected declarations; not exhaustive)\n" +
+					"Use codebase_search to locate other symbols.\n" + overview
 			}
 		}
 
@@ -334,7 +327,7 @@ export async function buildEnvironmentDetails(
 		}
 	}
 
-	addAlways(details)
+	addAlways(details, "initialOverview")
 	details = ""
 
 	const { contextWindow } = getContextWindowInfo(ctx.api)
@@ -359,30 +352,17 @@ export async function buildEnvironmentDetails(
 	const lastApiReqTotalTokens = lastApiReqMessage ? getTotalTokensFromApiReqMessage(lastApiReqMessage) : 0
 	const usagePercentage = Math.round((lastApiReqTotalTokens / contextWindow) * 100)
 
-	const currentModelId = ctx.api.getModel().id
-	const isNextGenModel = isClaude4PlusModelFamily(currentModelId) || isGPT5ModelFamily(currentModelId)
-
-	let shouldShowContextWindow = true
-	if (isNextGenModel) {
-		const autoCondenseThreshold =
-			(ctx.stateManager.getGlobalSettingsKey("autoCondenseThreshold") as number | undefined) ?? 0.75
-		const displayThreshold = autoCondenseThreshold - 0.15
-		const currentUsageRatio = lastApiReqTotalTokens / contextWindow
-		shouldShowContextWindow = currentUsageRatio >= displayThreshold
-	}
-
-	if (shouldShowContextWindow) {
+	const compactThreshold = getAutoCompactThresholdTokens(ctx.api, ctx.stateManager.getGlobalSettingsKey("autoCondenseThreshold") as number | undefined)
+	if (lastApiReqTotalTokens >= compactThreshold * 0.6) {
 		details += "\n\n# Context Window Usage"
 		details += `\n${lastApiReqTotalTokens.toLocaleString()} / ${(contextWindow / 1000).toLocaleString()}K tokens used (${usagePercentage}%)`
 	}
-
-	// Контекст и режим короткие и важные — шлём на каждом ходу
-	addAlways(details)
+	addCached("contextUsage", details, { always: true, clearBody: "\n\n# Context Window Usage\n(Below the reporting threshold)" })
 	details = "\n\n# Current Mode"
 	const mode = ctx.getMode()
 	switch (mode) {
 		case "plan":
-			details += "\nPLAN MODE\n" + formatResponse.planModeInstructions()
+			details += "\nPLAN MODE (gather evidence and propose a plan; do not implement)"
 			break
 		case "ask":
 			details += "\nASK MODE (read-only - no file modifications or commands allowed)"
@@ -398,16 +378,12 @@ export async function buildEnvironmentDetails(
 			break
 	}
 
-	// [SKYCODE] Сразу после режима — критичные правила пользователя. Порядок важен: правило
-	// должно стоять ПОСЛЕ названия режима, чтобы при конфликте последним прочитанным было оно.
-	if (ctx.criticalRulesReminder) {
-		details += `\n\n# User's Critical Rules (always apply, including in the mode above)\n${ctx.criticalRulesReminder}`
-	}
-	if (ctx.memoryReminder) {
-		details += `\n\n${ctx.memoryReminder}`
-	}
-
-	addAlways(details)
+	// Mode and critical rules are current state, not historical events.
+	addCached("mode", details)
+	addCached("criticalRules", ctx.criticalRulesReminder
+		? `\n\n# User's Critical Rules (respect enforced mode and permissions)\n${ctx.criticalRulesReminder}`
+		: "", { clearBody: "\n\n# User's Critical Rules\n(None currently active)" })
+	if (ctx.memoryReminder) addAlways(`\n\n${ctx.memoryReminder}`, "memoryReminder")
 
 	const { texts, cache } = selectEnvSections(
 		items,
@@ -418,7 +394,10 @@ export async function buildEnvironmentDetails(
 		includeFileDetails,
 	)
 	ctx.taskState.envDetailsCache = cache
-	const body = items.map((i) => texts.get(i.key) ?? "").join("")
+	const body = items.map((i) => texts.has(i.key) ? formatEnvState(i.key, texts.get(i.key)!) : "").join("")
+	ctx.taskState.explorationTrace?.contextBudget((ctx.taskState.apiRequestCount ?? 0) + 1, "environment-budget", {
+		totalChars: body.length, ...Object.fromEntries(items.map(item => [item.key, texts.get(item.key)?.length ?? 0])),
+	})
 
 	return `<environment_details>\n${body.trim()}\n</environment_details>`
 }

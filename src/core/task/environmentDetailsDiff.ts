@@ -9,6 +9,8 @@ export interface EnvSectionInput {
 	always?: boolean
 	/** Секция уходит не чаще чем раз в N мс (время); содержимое не сравнивается. */
 	minIntervalMs?: number
+	/** Explicit replacement if a previously present state disappears. */
+	clearBody?: string
 }
 
 export interface EnvSectionCache {
@@ -43,7 +45,8 @@ export function selectEnvSections(
 
 	for (const s of sections) {
 		if (!s.body) {
-			// Секция исчезла: забываем, чтобы при возвращении она ушла снова.
+			// A disappearance supersedes the last state, including after truncation.
+			if (s.clearBody && (next.sections[s.key] || prev?.sections[s.key])) texts.set(s.key, s.clearBody)
 			delete next.sections[s.key]
 			continue
 		}
@@ -90,4 +93,51 @@ export function capTerminalOutput(
 		return output
 	}
 	return `(… ${omitted} earlier lines omitted)\n${kept.join("\n")}`
+}
+
+
+// State snapshots are replaceable; event output and user/tool messages are not.
+const STATE_KEYS = new Set(["roots", "visible", "tabs", "userTerminals", "time", "contextLedger", "contextUsage", "mode", "criticalRules"])
+export const ENV_COMPACTION_BATCH_MESSAGES = 12
+
+export function formatEnvState(key: string, body: string): string {
+	if (!STATE_KEYS.has(key) || /<\/?env_state\b/i.test(body)) return body
+	return '\n\n<env_state key="' + key + '">\n' + body.trim() + '\n</env_state>\n'
+}
+
+/**
+ * Compact the API projection only, retaining each key's latest snapshot in a stable
+ * historical prefix. Preserve the recent tail, terminal output, file-change events,
+ * tool results and all original persisted messages. Batch boundaries avoid changing
+ * a cached prefix after every individual request.
+ */
+export function compactEnvironmentHistory<T extends import("@anthropic-ai/sdk").Anthropic.Messages.MessageParam>(messages: T[]): T[] {
+	const prefixEnd = Math.floor(Math.max(0, messages.length - 1) / ENV_COMPACTION_BATCH_MESSAGES) * ENV_COMPACTION_BATCH_MESSAGES
+	if (prefixEnd === 0) return messages
+	const seen = new Set<string>()
+	const result = messages.slice()
+	for (let i = prefixEnd - 1; i >= 0; i--) {
+		const message = messages[i]
+		if (message.role !== "user" || !Array.isArray(message.content)) continue
+		let changed = false
+		const content = message.content.map(block => {
+			if (block.type !== "text" || !/^<environment_details>\r?\n[\s\S]*\r?\n<\/environment_details>$/.test(block.text)) return block
+			// Keep the most recent occurrence of each state key in the historical prefix.
+			// Reverse traversal of sections also handles repeated keys within one block.
+			const matches = [...block.text.matchAll(/^<env_state key="([A-Za-z]+)">\r?\n[\s\S]*?^<\/env_state>[ \t]*(?:\r?\n|$)/gm)]
+			let updated = block.text
+			for (let j = matches.length - 1; j >= 0; j--) {
+				const match = matches[j]
+				if (!STATE_KEYS.has(match[1])) continue
+				if (seen.has(match[1])) {
+					updated = updated.slice(0, match.index!) + updated.slice(match.index! + match[0].length)
+				} else seen.add(match[1])
+			}
+			if (updated === block.text) return block
+			changed = true
+			return { ...block, text: updated }
+		})
+		if (changed) result[i] = { ...message, content } as T
+	}
+	return result
 }

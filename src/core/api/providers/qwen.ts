@@ -185,12 +185,12 @@ export class QwenHandler implements ApiHandler {
 				observeRequestUsage(contextObservation, chunk.usage)
 				const promptTokens = chunk.usage.prompt_tokens || 0
 				// @ts-expect-error-next-line
-				const cacheHitTokens = chunk.usage.prompt_cache_hit_tokens || 0
+				const cacheHitTokens = chunk.usage.prompt_cache_hit_tokens ?? chunk.usage.prompt_tokens_details?.cached_tokens ?? 0
 				// @ts-expect-error-next-line
 				const cacheMissTokens = chunk.usage.prompt_cache_miss_tokens || 0
 				yield {
 					type: "usage",
-					inputTokens: promptTokens - cacheHitTokens,
+					inputTokens: Math.max(0, promptTokens - cacheHitTokens - cacheMissTokens),
 					outputTokens: chunk.usage.completion_tokens || 0,
 					cacheReadTokens: cacheHitTokens,
 					cacheWriteTokens: cacheMissTokens,

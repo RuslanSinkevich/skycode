@@ -8,8 +8,7 @@ const generic: SkycodeToolSpec = {
 	variant: ModelFamily.GENERIC,
 	id,
 	name: "attempt_completion",
-	description: `After each tool use, the user will respond with the result of that tool use, i.e. if it succeeded or failed, along with any reasons for failure. Once you've received the results of tool uses and can confirm that the task is complete, use this tool to present the result of your work to the user. Optionally you may provide a CLI command to showcase the result of your work. The user may respond with feedback if they are not satisfied with the result, which you can use to make improvements and try again.
-IMPORTANT NOTE: This tool CANNOT be used until you've confirmed from the user that any previous tool uses were successful. Failure to do so will result in code corruption and system failure. Before using this tool, you must ask yourself in <thinking></thinking> tags if you've confirmed from the user that any previous tool uses were successful. If not, then DO NOT use this tool.`,
+	description: "Present the final requested result, including what was verified and any remaining blockers. Use actual tool results; do not claim success for failed, rejected or unverified actions. Prior tool failures do not prevent an honest final report. An optional command may demonstrate the result when useful and permitted.",
 	parameters: [
 		{
 			name: "result",
@@ -20,6 +19,7 @@ IMPORTANT NOTE: This tool CANNOT be used until you've confirmed from the user th
 		{
 			name: "command",
 			required: false,
+			contextRequirements: (context) => !context.lightweightMode && ["act", "debug"].includes(context.mode ?? context.providerInfo?.mode ?? "act"),
 			instruction:
 				"A CLI command to execute to show a live demo of the result to the user. For example, use `start localhost:3000` to start a locally running development server. ONLY use this for launching servers, opening web URLs, or running executables. Do NOT use `open`, `cat`, `echo`, or any command that merely opens a file or prints text — the user can already see edited files in the editor. If the task was just editing files, do NOT provide a command at all.",
 			usage: "Your command here (optional)",
@@ -42,8 +42,7 @@ const GPT_5: SkycodeToolSpec = {
 	variant: ModelFamily.GPT_5,
 	id,
 	name: "attempt_completion",
-	description: `After each tool use, the user will respond with the result of that tool use, i.e. if it succeeded or failed, along with any reasons for failure. Once you've received the results of tool uses and can confirm that the task is complete, use this tool to present the result of your work to the user. Optionally you may provide a CLI command to showcase the result of your work. The user may respond with feedback if they are not satisfied with the result, which you can use to make improvements and try again.
-IMPORTANT NOTE: This tool CANNOT be used until you've confirmed from the user that any previous tool uses were successful and all tasks have been completed in full. Failure to do so will result in code corruption and system failure. Before using this tool, you must ask yourself in <thinking></thinking> tags if you've confirmed from the user that any previous tool uses were successful and all goals defined by the user have been completed. If not, then DO NOT use this tool.`,
+	description: "Present the final requested result, including what was verified and any remaining blockers. Use actual tool results; do not claim success for failed, rejected or unverified actions. Prior tool failures do not prevent an honest final report. An optional command may demonstrate the result when useful and permitted.",
 	parameters: [
 		{
 			name: "result",
@@ -54,6 +53,7 @@ IMPORTANT NOTE: This tool CANNOT be used until you've confirmed from the user th
 		{
 			name: "command",
 			required: false,
+			contextRequirements: (context) => !context.lightweightMode && ["act", "debug"].includes(context.mode ?? context.providerInfo?.mode ?? "act"),
 			instruction:
 				"A CLI command to execute to show a live demo of the result to the user. For example, use `start localhost:3000` to start a locally running development server. ONLY use this for launching servers, opening web URLs, or running executables. Do NOT use `open`, `cat`, `echo`, or any command that merely opens a file or prints text — the user can already see edited files in the editor. If the task was just editing files, do NOT provide a command at all.",
 			usage: "Your command here (optional)",
@@ -76,8 +76,7 @@ const QWEN: SkycodeToolSpec = {
 	variant: ModelFamily.QWEN,
 	id,
 	name: "attempt_completion",
-	description: `After each tool use, the user will respond with the result of that tool use, i.e. if it succeeded or failed, along with any reasons for failure. Once you've received the results of tool uses and can confirm that the task is complete, use this tool to present the result of your work to the user. Optionally you may provide a CLI command to showcase the result of your work. The user may respond with feedback if they are not satisfied with the result, which you can use to make improvements and try again.
-IMPORTANT NOTE: This tool CANNOT be used until you've confirmed from the user that any previous tool uses were successful. Failure to do so will result in code corruption and system failure.`,
+	description: "Present the final requested result, including what was verified and any remaining blockers. Use actual tool results; do not claim success for failed, rejected or unverified actions. Prior tool failures do not prevent an honest final report. An optional command may demonstrate the result when useful and permitted.",
 	parameters: [
 		{
 			name: "result",
@@ -88,6 +87,7 @@ IMPORTANT NOTE: This tool CANNOT be used until you've confirmed from the user th
 		{
 			name: "command",
 			required: false,
+			contextRequirements: (context) => !context.lightweightMode && ["act", "debug"].includes(context.mode ?? context.providerInfo?.mode ?? "act"),
 			instruction:
 				"A CLI command to execute to show a live demo of the result to the user. For example, use `start localhost:3000` to start a locally running development server. ONLY use this for launching servers, opening web URLs, or running executables. Do NOT use `open`, `cat`, `echo`, or any command that merely opens a file or prints text — the user can already see edited files in the editor. If the task was just editing files, do NOT provide a command at all.",
 			usage: "Your command here (optional)",
@@ -110,7 +110,7 @@ const NATIVE_NEXT_GEN: SkycodeToolSpec = {
 	id,
 	name: "attempt_completion",
 	description:
-		"Once you've completed the user's task, use this tool to present the final result to the user, including a brief and very short (1-2 paragraph) summary of the task and what was done to resolve it. Provide the basics, hitting the highlights, but do delve into the specifics. You should only call this tool when you have completed all tasks in the task_progress list, and completed all changes that are necessary to satisfy the user's request. You should not provide the contents of the task_progress list in the result parameter, it must be included in the task_progress parameter.",
+		"Present the requested result concisely, with verified outcomes and any remaining blockers. Do not claim success for failed or unverified actions. Include an updated task_progress checklist if used.",
 	parameters: [
 		{
 			name: "result",
@@ -120,6 +120,7 @@ const NATIVE_NEXT_GEN: SkycodeToolSpec = {
 		{
 			name: "command",
 			required: false,
+			contextRequirements: (context) => !context.lightweightMode && ["act", "debug"].includes(context.mode ?? context.providerInfo?.mode ?? "act"),
 			instruction:
 				"An actionable terminal command that is non-verbose that allows user to review the result of your work. For example, use `start localhost:3000` to start a locally running development server. Commands like `echo` or `cat` that merely print text or open a file are not allowed. Ensure the command is properly formatted for user's OS and does not contain any harmful instructions",
 		},

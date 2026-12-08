@@ -162,6 +162,9 @@ export async function startManagedEngine(input: string, enginePath = path.join(_
 		if (!initial.managed) throw new Error("A manually launched Engine is already running; stop it locally first")
 		return initial
 	}
+	// A paired editor owns this workspace. Never spawn a second engine behind it.
+	// An unverified/stale receipt is not authorization to start another writer.
+	if (await discoverEnginePairing(workspace, "embedded")) throw new Error("VS Code Engine is paired; use it or stop its access locally before standalone launch")
 	// Never remove another process's lock or kill by PID. Engine owns its storage lock.
 	const folder = path.join(os.homedir(), ".skycode", "engine-management", "v1")
 	await mkdir(folder, { recursive: true, mode: 0o700 })

@@ -48,38 +48,34 @@ describe("PromptRegistry", () => {
 	})
 
 	describe("getModelFamily", () => {
-		it("should extract correct model families", async () => {
-			const registry = PromptRegistry.getInstance()
+		it("uses one standard profile for any model name and either protocol", async () => {
 			await registry.load()
-			const testCases = [
-				{ id: "claude-3-5-sonnet", expected: ModelFamily.GENERIC },
-				{ id: "gpt-4-turbo", expected: ModelFamily.GENERIC },
-				{ id: "gemini-pro", expected: ModelFamily.GENERIC },
-				{ id: "qwen-max", provider: "lmstudio", expected: ModelFamily.QWEN },
-				{ id: "anthropic/claude-3", expected: ModelFamily.GENERIC },
-				{ id: "openai/gpt-4", expected: ModelFamily.GENERIC },
-				{ id: "google/gemini", expected: ModelFamily.GENERIC },
-				{ id: "claude-sonnet-4", expected: ModelFamily.NEXT_GEN },
-				{ id: "gpt-5", provider: "openrouter", expected: ModelFamily.NATIVE_GPT_5, useNativeTools: true },
-				{ id: "gpt-5", provider: "openai-native", expected: ModelFamily.NATIVE_GPT_5, useNativeTools: true },
-				{ id: "gpt-5", provider: "openrouter", expected: ModelFamily.GPT_5, useNativeTools: false },
-				{ id: "gpt-5-1", provider: "openai-native", expected: ModelFamily.NATIVE_GPT_5_1, useNativeTools: true },
-				{ id: "openai/gpt-5", expected: ModelFamily.NEXT_GEN },
-				{ id: "gemini3", provider: "gemini", expected: ModelFamily.GEMINI_3, useNativeTools: true },
-				{ id: "unknown-model", expected: ModelFamily.GENERIC },
-			]
-
-			for (const { id, expected, provider, useNativeTools } of testCases) {
-				const providerId = provider ?? "random"
-				const customPrompt = provider === "lmstudio" ? "compact" : undefined
-				const providerInfo = { ...mockProviderInfo, providerId, model: { ...mockProviderInfo.model, id }, customPrompt }
-				const result = registry.getModelFamily({
-					...mockContext,
-					providerInfo,
-					enableNativeToolCalls: useNativeTools ?? false,
-				})
-				expect(result).to.equal(expected, `Failed for model ${id} with provider ${providerId}`)
+			for (const id of ["gpt-5", "gpt-99", "Qwen/Qwen3.8-Flash-Next-FP8", "glm-6", "claude-sonnet-4", "gemini-3", "unknown-model"]) {
+				for (const enableNativeToolCalls of [false, true]) {
+					const context = { ...mockContext, providerInfo: { ...mockProviderInfo, model: { ...mockProviderInfo.model, id } }, enableNativeToolCalls }
+					expect(registry.getModelFamily(context)).to.equal(ModelFamily.GENERIC)
+					const result = await registry.getWithTools(context)
+					expect(!!result.tools?.length).to.equal(enableNativeToolCalls)
+					expect(result.systemPrompt.includes("## read_file")).to.equal(!enableNativeToolCalls)
+				}
 			}
+		})
+
+		it("selects compact only for explicit compact or lightweight settings", async () => {
+			await registry.load()
+			expect(registry.getModelFamily({ ...mockContext, lightweightMode: true })).to.equal(ModelFamily.XS)
+			expect(registry.getModelFamily({ ...mockContext, providerInfo: { ...mockProviderInfo, customPrompt: "compact" } })).to.equal(ModelFamily.XS)
+		})
+
+		it("keeps concurrent native and XML requests isolated", async () => {
+			const [native, xml] = await Promise.all([
+				registry.getWithTools({ ...mockContext, enableNativeToolCalls: true }),
+				registry.getWithTools({ ...mockContext, enableNativeToolCalls: false }),
+			])
+			expect(native.tools).to.be.an("array").that.is.not.empty
+			expect(native.systemPrompt).not.to.include("## read_file")
+			expect(xml.tools).to.be.undefined
+			expect(xml.systemPrompt).to.include("## read_file")
 		})
 	})
 

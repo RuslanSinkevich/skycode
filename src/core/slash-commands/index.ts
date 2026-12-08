@@ -4,7 +4,7 @@ import fs from "fs/promises"
 import { renderStepsAsInstructions, resolveScenario, SLASH_COMMAND_IN_TEXT } from "@core/workflow/resolveCommand"
 import { parseWorkflowFile } from "@core/workflow/WorkflowParser"
 import { Logger } from "@/shared/services/Logger"
-import { isNativeToolCallingConfig } from "@/utils/model-utils"
+import { resolveNativeToolCalls } from "@core/api/tool-protocol"
 import {
 	condenseToolResponse,
 	deepPlanningToolResponse,
@@ -36,7 +36,7 @@ export async function parseSlashCommands(
 	]
 
 	// Determine if the current provider/model/setting actually uses native tool calling
-	const willUseNativeTools = isNativeToolCallingConfig(providerInfo!, enableNativeToolCalls || false)
+	const willUseNativeTools = resolveNativeToolCalls(providerInfo, enableNativeToolCalls)
 
 	const commandReplacements: Record<string, string> = {
 		newtask: newTaskToolResponse(willUseNativeTools),

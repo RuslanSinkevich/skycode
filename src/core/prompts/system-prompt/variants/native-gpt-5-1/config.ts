@@ -2,12 +2,8 @@ import { isGPT51Model, isGPT52Model, isNextGenModelProvider } from "@utils/model
 import { ModelFamily } from "@/shared/prompts"
 import { Logger } from "@/shared/services/Logger"
 import { SkycodeDefaultTool } from "@/shared/tools"
-import { SystemPromptSection } from "../../templates/placeholders"
-import { createVariant } from "../variant-builder"
+import { COMMON_PROMPT_COMPONENTS, createVariant } from "../variant-builder"
 import { validateVariant } from "../variant-validator"
-import { gpt51ComponentOverrides } from "./overrides"
-import { GPT_5_1_TEMPLATE_OVERRIDES } from "./template"
-import { GENERIC_SYSTEM_INFO } from "../generic/template"
 
 // Type-safe variant configuration using the builder pattern
 export const config = createVariant(ModelFamily.NATIVE_GPT_5_1)
@@ -37,20 +33,7 @@ export const config = createVariant(ModelFamily.NATIVE_GPT_5_1)
 		// and require reasoning blocks before function calls
 		return (isGPT51Model(modelId) || isGPT52Model(modelId)) && isNextGenModelProvider(providerInfo)
 	})
-	.template(GPT_5_1_TEMPLATE_OVERRIDES.BASE)
-	.components(
-		SystemPromptSection.AGENT_ROLE,
-		SystemPromptSection.TOOL_USE,
-		SystemPromptSection.TASK_PROGRESS,
-		SystemPromptSection.ACT_VS_PLAN,
-		SystemPromptSection.CAPABILITIES,
-		SystemPromptSection.FEEDBACK,
-		SystemPromptSection.RULES,
-		SystemPromptSection.SYSTEM_INFO,
-		SystemPromptSection.OBJECTIVE,
-		SystemPromptSection.USER_INSTRUCTIONS,
-		SystemPromptSection.SKILLS,
-	)
+	.components(...COMMON_PROMPT_COMPONENTS)
 	.tools(
 		SkycodeDefaultTool.BASH,
 		SkycodeDefaultTool.CHECK_BACKGROUND,
@@ -83,16 +66,6 @@ export const config = createVariant(ModelFamily.NATIVE_GPT_5_1)
 		MODEL_FAMILY: ModelFamily.NATIVE_GPT_5_1,
 	})
 	.config({})
-	// Override components with custom templates from overrides.ts
-	.overrideComponent(SystemPromptSection.AGENT_ROLE, gpt51ComponentOverrides[SystemPromptSection.AGENT_ROLE]!)
-	.overrideComponent(SystemPromptSection.RULES, gpt51ComponentOverrides[SystemPromptSection.RULES]!)
-	.overrideComponent(SystemPromptSection.TOOL_USE, gpt51ComponentOverrides[SystemPromptSection.TOOL_USE]!)
-	.overrideComponent(SystemPromptSection.ACT_VS_PLAN, gpt51ComponentOverrides[SystemPromptSection.ACT_VS_PLAN]!)
-	.overrideComponent(SystemPromptSection.OBJECTIVE, gpt51ComponentOverrides[SystemPromptSection.OBJECTIVE]!)
-	.overrideComponent(SystemPromptSection.FEEDBACK, gpt51ComponentOverrides[SystemPromptSection.FEEDBACK]!)
-	.overrideComponent(SystemPromptSection.SYSTEM_INFO, {
-		template: GENERIC_SYSTEM_INFO,
-	})
 	.build()
 
 // Compile-time validation

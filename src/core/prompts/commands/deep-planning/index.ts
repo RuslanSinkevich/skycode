@@ -1,88 +1,21 @@
 import type { ApiProviderInfo } from "@/core/api"
-import type { SystemPromptContext } from "@/core/prompts/system-prompt/types"
-import { getDeepPlanningRegistry } from "./registry"
-import { generateGemini3Template } from "./variants/gemini3"
-import { generateGPT51Template } from "./variants/gpt51"
 
-const focusChainIntro: string = `**Task Progress Parameter:**
-When creating the new task, you must include a task_progress parameter that breaks down the implementation into trackable steps. This parameter should be included inside the tool call, but not located inside of other content/argument blocks. This should follow the standard Markdown checklist format with "- [ ]" for incomplete items.`
-
-/**
- * Generates the deep-planning slash command response with model-family-aware variant selection
- * @param focusChainSettings Optional focus chain settings to include in the prompt
- * @param providerInfo Optional API provider info for model family detection
- * @param enableNativeToolCalls Optional flag to determine if native tool calling is enabled
- * @returns The deep-planning prompt string with appropriate variant and focus chain settings applied
- */
+/** Deep planning follows the same workflow for every model and tool protocol. */
 export function getDeepPlanningPrompt(
 	focusChainSettings?: { enabled: boolean },
-	providerInfo?: ApiProviderInfo,
-	enableNativeToolCalls?: boolean,
+	_providerInfo?: ApiProviderInfo,
+	_enableNativeToolCalls?: boolean,
 ): string {
-	// Create context for variant selection
-	const context: SystemPromptContext = {
-		providerInfo: providerInfo || ({} as ApiProviderInfo),
-		ide: "vscode",
-	}
-
-	// Get the appropriate variant from registry
-	const registry = getDeepPlanningRegistry()
-	const variant = registry.get(context)
-	const newTaskInstructions = generateNewTaskInstructions(enableNativeToolCalls ?? false)
-	const focusChainParam = focusChainSettings?.enabled ? focusChainIntro : ""
-
-	// For variants with extensive focus chain prompting, generate template with focus chain flag
-	let template: string
-	if (variant.id === "gpt-51") {
-		template = generateGPT51Template(focusChainSettings?.enabled ?? false, enableNativeToolCalls ?? false)
-	} else if (variant.id === "gemini-3") {
-		template = generateGemini3Template(focusChainSettings?.enabled ?? false, enableNativeToolCalls ?? false)
-	} else {
-		template = variant.template
-		template = template.replace("{{FOCUS_CHAIN_PARAM}}", focusChainParam)
-		template = template.replace("{{NEW_TASK_INSTRUCTIONS}}", newTaskInstructions)
-	}
-
-	return template
+	return `<explicit_instructions type="deep-planning">
+Create an evidence-based implementation plan; do not implement the solution yet.
+1. Investigate relevant files, symbols, dependencies and tests with available read/search tools. Use read-only commands only when permitted and needed. Do not scan unrelated files or dependencies.
+2. Resolve material uncertainties. Ask only questions that cannot be answered from evidence and affect the plan.
+3. Produce a practical plan with scope, affected files/types/functions, proposed changes, risks, dependencies, test strategy and ordered implementation steps. Use exact paths and identifiers when verified. If permitted, save it as implementation_plan.md without overwriting unrelated work; otherwise present the complete plan without writing.
+4. Prepare a new_task preview with a self-contained handoff, including the plan path if saved, key decisions, constraints and the implementation checklist. Call new_task with its context parameter using the active protocol. If that tool is unavailable, present the plan directly and explain the limitation.
+${focusChainSettings?.enabled ? "Keep task_progress current when a tool declares that parameter. " : ""}Do not start implementation until authorized. Respect the current mode and all tool permissions.
+Below is the user's request.
+</explicit_instructions>
+`
 }
 
-/**
- * Generates the new_task tool instructions based on whether native tool calling is enabled
- * @param enableNativeToolCalls Whether native tool calling is enabled
- * @returns The new_task tool instructions string
- */
-function generateNewTaskInstructions(enableNativeToolCalls: boolean): string {
-	if (enableNativeToolCalls) {
-		return `
-**new_task Tool Definition:**
-
-When you are ready to create the implementation task, you must call the new_task tool with the following structure:
-
-\`\`\`json
-{
-  "name": "new_task",
-  "arguments": {
-    "context": "Your detailed context here following the 5-point structure..."
-  }
-}
-\`\`\`
-
-The context parameter should include all five sections as described above.`
-	} else {
-		return `
-**new_task Tool Definition:**
-
-When you are ready to create the implementation task, you must call the new_task tool with the following structure:
-
-\`\`\`xml
-<new_task>
-<context>Your detailed context here following the 5-point structure...</context>
-</new_task>
-\`\`\`
-
-The context parameter should include all five sections as described above.`
-	}
-}
-
-// Export types for external use
 export type { DeepPlanningRegistry, DeepPlanningVariant } from "./types"

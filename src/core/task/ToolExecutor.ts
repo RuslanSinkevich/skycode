@@ -9,7 +9,7 @@ import type { UrlContentFetcher, UrlContentFetcherContext } from "@services/brow
 import { McpHub } from "@services/mcp/McpHub"
 import { SkycodeAsk, SkycodeSay } from "@shared/ExtensionMessage"
 import { SkycodeContent } from "@shared/messages/content"
-import { SkycodeDefaultTool } from "@shared/tools"
+import { LIGHTWEIGHT_MODE_RESTRICTED_TOOLS, PROJECT_WRITE_TOOLS, READ_ONLY_MODE_RESTRICTED_TOOLS, SkycodeDefaultTool } from "@shared/tools"
 import { SkycodeAskResponse } from "@shared/WebviewMessage"
 import { isGPT5ModelFamily, modelDoesntSupportWebp, getSessionLimitsForModel } from "@/utils/model-utils"
 import { getApiSettingsMode, type Mode } from "@shared/storage/types"
@@ -429,44 +429,20 @@ export class ToolExecutor {
 	/**
 	 * Tools that are restricted in plan mode and can only be used in act mode
 	 */
-	private static readonly PLAN_MODE_RESTRICTED_TOOLS: SkycodeDefaultTool[] = [
-		SkycodeDefaultTool.FILE_NEW,
-		SkycodeDefaultTool.FILE_EDIT,
-		SkycodeDefaultTool.NEW_RULE,
-		SkycodeDefaultTool.APPLY_PATCH,
-		SkycodeDefaultTool.EDIT_NOTEBOOK,
-	]
+	private static readonly PLAN_MODE_RESTRICTED_TOOLS = PROJECT_WRITE_TOOLS
 
 	/**
 	 * Tools that are restricted in ask mode (read-only mode).
 	 * Ask mode blocks everything that modifies state:
 	 * file writes, commands, browser actions, MCP side-effects.
 	 */
-	private static readonly ASK_MODE_RESTRICTED_TOOLS: SkycodeDefaultTool[] = [
-		SkycodeDefaultTool.FILE_NEW,
-		SkycodeDefaultTool.FILE_EDIT,
-		SkycodeDefaultTool.NEW_RULE,
-		SkycodeDefaultTool.APPLY_PATCH,
-		SkycodeDefaultTool.EDIT_NOTEBOOK,
-		SkycodeDefaultTool.BASH,
-		SkycodeDefaultTool.BROWSER,
-		SkycodeDefaultTool.MCP_USE,
-	]
+	private static readonly ASK_MODE_RESTRICTED_TOOLS = READ_ONLY_MODE_RESTRICTED_TOOLS
 
 	/**
 	 * Tools that are restricted in chat mode (same as ask — read-only).
 	 * Chat mode uses the same restrictions as ask mode: no writes, no commands, no browser, no MCP.
 	 */
-	private static readonly CHAT_MODE_RESTRICTED_TOOLS: SkycodeDefaultTool[] = [
-		SkycodeDefaultTool.FILE_NEW,
-		SkycodeDefaultTool.FILE_EDIT,
-		SkycodeDefaultTool.NEW_RULE,
-		SkycodeDefaultTool.APPLY_PATCH,
-		SkycodeDefaultTool.EDIT_NOTEBOOK,
-		SkycodeDefaultTool.BASH,
-		SkycodeDefaultTool.BROWSER,
-		SkycodeDefaultTool.MCP_USE,
-	]
+	private static readonly CHAT_MODE_RESTRICTED_TOOLS = READ_ONLY_MODE_RESTRICTED_TOOLS
 
 	/**
 	 * Tools that are blocked in lightweight mode (weak models).
@@ -479,12 +455,7 @@ export class ToolExecutor {
 	 * Weak models should use DELETE_BLOCK / REPLACE_TEXT instead of FILE_EDIT,
 	 * and FILE_NEW for creating new files only.
 	 */
-	private static readonly LIGHTWEIGHT_MODE_RESTRICTED_TOOLS: SkycodeDefaultTool[] = [
-		SkycodeDefaultTool.BASH,
-		SkycodeDefaultTool.FILE_EDIT,
-		SkycodeDefaultTool.APPLY_PATCH,
-		SkycodeDefaultTool.FILE_DELETE,
-	]
+	private static readonly LIGHTWEIGHT_MODE_RESTRICTED_TOOLS = LIGHTWEIGHT_MODE_RESTRICTED_TOOLS
 
 	/**
 	 * Execute a tool through the coordinator if it's registered.

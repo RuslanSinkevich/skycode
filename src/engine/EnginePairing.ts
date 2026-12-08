@@ -30,7 +30,7 @@ function pairingPath(id: string, host: EngineHost) {
 
 export async function discoverEnginePairing(input: string, onlyHost?: EngineHost): Promise<EnginePairing | undefined> {
 	const { id } = await workspaceIdentity(input)
-	for (const host of onlyHost ? [onlyHost] : ["standalone", "embedded"] as const) {
+	for (const host of onlyHost ? [onlyHost] : ["embedded", "standalone"] as const) {
 		const raw = await readLocalRecord(pairingPath(id, host))
 		if (raw === undefined) continue
 		const value = raw as Partial<EnginePairing> | null

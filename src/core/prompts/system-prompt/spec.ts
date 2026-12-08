@@ -245,10 +245,30 @@ export function toolSpecInputSchema(tool: SkycodeToolSpec, context: SystemPrompt
 const GOOGLE_TOOL_PARAM_MAP: Record<string, string> = {
 	string: "STRING",
 	number: "NUMBER",
-	integer: "NUMBER",
+	integer: "INTEGER",
 	boolean: "BOOLEAN",
 	object: "OBJECT",
-	array: "STRING",
+	array: "ARRAY",
+}
+
+// Convert JSON-schema types recursively; preserve the constraints Gemini can represent.
+function toGoogleSchema(schema: Record<string, any>): Record<string, any> {
+	const result: Record<string, any> = {
+		type: GOOGLE_TOOL_PARAM_MAP[schema.type || "string"] || GoogleToolParamType.OBJECT,
+	}
+	if (schema.description) result.description = schema.description
+	if (schema.enum) result.enum = schema.enum
+	if (schema.items) result.items = toGoogleSchema(schema.items)
+	if (schema.properties) {
+		result.properties = Object.fromEntries(
+			Object.entries<any>(schema.properties).filter(([key]) => key !== "$schema").map(([key, value]) => [key, toGoogleSchema(value)]),
+		)
+	}
+	if (Array.isArray(schema.required)) result.required = schema.required
+	for (const key of ["minimum", "maximum", "minItems", "maxItems", "format", "nullable"]) {
+		if (schema[key] !== undefined) result[key] = schema[key]
+	}
+	return result
 }
 
 /**
@@ -282,29 +302,11 @@ export function toolSpecFunctionDeclarations(tool: SkycodeToolSpec, context: Sys
 				required.push(param.name)
 			}
 
-			const paramSchema: any = {
-				type: GOOGLE_TOOL_PARAM_MAP[param.type || "string"] || GoogleToolParamType.OBJECT,
-			}
-
-			if (param.properties) {
-				paramSchema.properties = {}
-				for (const [key, prop] of Object.entries<any>(param.properties)) {
-					// Skip $schema property
-					if (key === "$schema") {
-						continue
-					}
-					paramSchema.properties[key] = {
-						type: GOOGLE_TOOL_PARAM_MAP[prop.type || "string"] || GoogleToolParamType.OBJECT,
-						description: replacer(resolveInstruction(param.instruction, context), context),
-					}
-
-					// Handle enum values
-					if (prop.enum) {
-						paramSchema.properties[key].enum = prop.enum
-					}
-				}
-			}
-
+			const paramSchema = toGoogleSchema({
+				...param,
+				type: param.type || "string",
+				description: replacer(resolveInstruction(param.instruction, context), context),
+			})
 			properties[param.name] = paramSchema
 		}
 	}
@@ -414,7 +416,11 @@ function replacer(description: string, context: SystemPromptContext): string {
 	const width = context.browserSettings?.viewport?.width || 900
 	const height = context.browserSettings?.viewport?.height || 600
 
-	return description.replace("{{BROWSER_VIEWPORT_WIDTH}}", String(width)).replace("{{BROWSER_VIEWPORT_HEIGHT}}", String(height))
+	return description
+		.replaceAll("{{BROWSER_VIEWPORT_WIDTH}}", String(width))
+		.replaceAll("{{BROWSER_VIEWPORT_HEIGHT}}", String(height))
+		.replaceAll("{{CWD}}", context.cwd || process.cwd())
+		.replaceAll("{{MULTI_ROOT_HINT}}", context.isMultiRootEnabled ? " Use @workspace:path syntax (e.g. @frontend:src/index.ts)." : "")
 }
 
 /**

@@ -15,15 +15,20 @@ const make = (state: TaskState, mode: "act" | "plan" = "act") =>
 	})
 
 describe("FocusChainManager reminders", () => {
-	it("sends full instructions once, then short reminders", () => {
+	it("restores the full checklist after history changes without verbose repeated instructions", () => {
 		const state = new TaskState()
 		state.apiRequestCount = 1
+		state.currentFocusChainChecklist = "- [x] inspected\n- [ ] implement"
 		const m = make(state)
 		const first = m.generateFocusChainInstructions()
-		first.length.should.be.above(300)
+		first.should.containEql("- [ ] implement")
+		first.length.should.be.below(400)
 		state.apiRequestCount = 8
 		const second = m.generateFocusChainInstructions()
-		second.length.should.be.below(200)
+		second.should.containEql("1/2 done")
+		second.should.not.containEql("- [ ] implement")
+		state.historyGeneration++
+		m.generateFocusChainInstructions().should.containEql("- [ ] implement")
 	})
 
 	it("short reminder reports progress", () => {

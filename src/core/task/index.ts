@@ -8,12 +8,6 @@ import { EnvironmentContextTracker } from "@core/context/context-tracking/Enviro
 import { FileContextTracker } from "@core/context/context-tracking/FileContextTracker"
 import { ModelContextTracker } from "@core/context/context-tracking/ModelContextTracker"
 import {
-	getLocalAgentsRules,
-	getLocalCursorRules,
-	getLocalWindsurfRules,
-	refreshExternalRulesToggles,
-} from "@core/context/instructions/user-instructions/external-rules"
-import {
 	getGlobalSkycodeRules,
 	getLocalSkycodeRules,
 	refreshSkycodeRulesToggles,
@@ -26,6 +20,7 @@ import { SkycodeIgnoreController } from "@core/ignore/SkycodeIgnoreController"
 import { parseMentions } from "@core/mentions"
 import { CommandPermissionController } from "@core/permissions"
 import { summarizeTask } from "@core/prompts/contextManagement"
+import { getRequestedWorkflowTools } from "@core/prompts/workflowTools"
 import { formatResponse } from "@core/prompts/responses"
 import { type ApiSlotLimiter, estimateApiRequestTokens } from "@core/session/ApiSlotLimiter"
 import { ApprovalGate } from "@core/session/ApprovalGate"
@@ -1957,10 +1952,6 @@ export class Task {
 			: ""
 
 		const { globalToggles, localToggles } = await refreshSkycodeRulesToggles(this.controller, this.cwd)
-		const { windsurfLocalToggles, cursorLocalToggles, agentsLocalToggles } = await refreshExternalRulesToggles(
-			this.controller,
-			this.cwd,
-		)
 
 		const evaluationContext = await RuleContextBuilder.buildEvaluationContext({
 			cwd: this.cwd,
@@ -1978,13 +1969,6 @@ export class Task {
 
 		const localRules = await getLocalSkycodeRules(this.cwd, localToggles, { evaluationContext })
 		const localSkycodeRulesFileInstructions = localRules.instructions
-		const [localCursorRulesFileInstructions, localCursorRulesDirInstructions] = await getLocalCursorRules(
-			this.cwd,
-			cursorLocalToggles,
-		)
-		const localWindsurfRulesFileInstructions = await getLocalWindsurfRules(this.cwd, windsurfLocalToggles)
-
-		const localAgentsRulesFileInstructions = await getLocalAgentsRules(this.cwd, agentsLocalToggles)
 
 		const skycodeIgnoreContent = this.skycodeIgnoreController.skycodeIgnoreContent
 		let skycodeIgnoreInstructions: string | undefined
@@ -2044,21 +2028,19 @@ export class Task {
 			editorTabs,
 			gitStatus,
 			supportsBrowserUse,
+			supportsEditorDiagnostics: HostProvider.get().hostBridge.diagnosticsSource === "editor",
 			mcpHub: this.mcpHub,
 			skills: availableSkills,
 			focusChainSettings: this.stateManager.getGlobalSettingsKey("focusChainSettings"),
 			globalSkycodeRulesFileInstructions,
 			localSkycodeRulesFileInstructions,
-			localCursorRulesFileInstructions,
-			localCursorRulesDirInstructions,
-			localWindsurfRulesFileInstructions,
-			localAgentsRulesFileInstructions,
 			skycodeIgnoreInstructions,
 			preferredLanguageInstructions,
 			preferredLanguage,
 			alwaysThinkInPreferredLanguage,
 			browserSettings: this.stateManager.getGlobalSettingsKey("browserSettings"),
 			yoloModeToggled: this.stateManager.getGlobalSettingsKey("yoloModeToggled"),
+			strictPlanModeEnabled: this.stateManager.getGlobalSettingsKey("strictPlanModeEnabled"),
 			skycodeWebToolsEnabled: this.stateManager.getGlobalSettingsKey("skycodeWebToolsEnabled"),
 			isMultiRootEnabled: multiRootEnabled,
 			workspaceRoots,
@@ -2070,9 +2052,10 @@ export class Task {
 			terminalExecutionMode: this.terminalExecutionMode,
 			useSimplifiedEditTools: this.stateManager.getGlobalSettingsKey("lightweightMode") === true,
 			lightweightMode: this.stateManager.getGlobalSettingsKey("lightweightMode"),
-			mode: this.getMode() as "plan" | "act" | "ask" | "debug",
+			mode: this.getMode(),
 			memoryEnabled: this.stateManager.getGlobalSettingsKey("memoryEnabled") === true,
 			contextTrimRelease: this.stateManager.getGlobalSettingsKey("contextTrim") === "auto",
+			workflowTools: getRequestedWorkflowTools(this.messageStateHandler.getApiConversationHistory()),
 		}
 
 		// [SKYCODE] Сработавшие условные правила больше не печатаются в чат.
@@ -2089,7 +2072,7 @@ export class Task {
 		}
 		this.lastReportedConditionalRules = conditionalRulesKey
 
-		const { systemPrompt: basePrompt, tools } = await getSystemPrompt(promptContext)
+		const { systemPrompt: basePrompt, tools, budget } = await getSystemPrompt(promptContext)
 		// [SKYCODE] Память дописываем в конец готового промпта: так она есть во всех вариантах
 		// (qwen, generic, native…) без правки шаблонов. Пусто — блока нет.
 		const memoryBlock = promptContext.memoryEnabled ? await MemoryStore.get().renderForPrompt(this.cwd) : ""
@@ -2100,6 +2083,10 @@ export class Task {
 		this.useNativeToolCalls = !!tools?.length
 		this.lastSystemPromptChars = systemPrompt.length
 		this.lastToolsChars = tools?.length ? JSON.stringify(tools).length : 0
+		this.taskState.explorationTrace.contextBudget(this.taskState.apiRequestCount, "prompt-budget", {
+			...budget, memoryChars: memoryBlock.length, releaseChars: trimBlock.length,
+			totalChars: this.lastSystemPromptChars, nativeToolsChars: this.lastToolsChars,
+		})
 
 		const contextManagementMetadata = await this.contextManager.getNewContextMessagesAndMetadata(
 			this.messageStateHandler.getApiConversationHistory(),

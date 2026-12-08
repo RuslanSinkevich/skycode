@@ -26,7 +26,7 @@ The Model Context Protocol (MCP) enables communication between the system and lo
 
 # Connected MCP Servers
 
-When a server is connected, you can use the server's tools via the \`use_mcp_tool\` tool, and access the server's resources via the \`access_mcp_resource\` tool.
+Use declared MCP tools. In XML mode, use use_mcp_tool with the server name, tool name and arguments. Use access_mcp_resource for resources only if declared.
 
 {{MCP_SERVERS_LIST}}`
 
@@ -35,7 +35,7 @@ export async function getMcp(variant: PromptVariant, context: SystemPromptContex
 	if (context.mode === "ask" || context.mode === "chat") {
 		return undefined
 	}
-	const servers = context.mcpHub?.getServers() || []
+	const servers = (context.mcpHub?.getServers() || []).filter(server => !server.disabled && server.status === "connected")
 	// Skip the section if there are no servers connected / available
 	if (servers.length === 0) {
 		return undefined
@@ -46,21 +46,21 @@ export async function getMcp(variant: PromptVariant, context: SystemPromptContex
 async function getMcpServers(servers: McpServer[], variant: PromptVariant, context: SystemPromptContext): Promise<string> {
 	const template = variant.componentOverrides?.[SystemPromptSection.MCP]?.template || MCP_TEMPLATE_TEXT
 
-	const serversList = servers.length > 0 ? formatMcpServersList(servers) : "(No MCP servers currently connected)"
+	const serversList = servers.length > 0 ? formatMcpServersList(servers, variant.labels.use_native_tools === 1 && context.enableNativeToolCalls === true) : "(No MCP servers currently connected)"
 	return new TemplateEngine().resolve(template, context, {
 		MCP_SERVERS_LIST: serversList,
 	})
 }
 
-function formatMcpServersList(servers: McpServer[]): string {
+function formatMcpServersList(servers: McpServer[], native: boolean): string {
 	return servers
 		.filter((server) => server.status === "connected")
 		.map((server) => {
-			const tools = server.tools
+			const tools = native ? undefined : server.tools
 				?.map((tool) => {
 					const schemaStr = tool.inputSchema
 						? `    Input Schema:
-    ${JSON.stringify(tool.inputSchema, null, 2).split("\n").join("\n    ")}`
+    ${JSON.stringify(tool.inputSchema)}`
 						: ""
 
 					return `- ${tool.name}: ${tool.description}\n${schemaStr}`
@@ -75,13 +75,10 @@ function formatMcpServersList(servers: McpServer[]): string {
 				?.map((resource) => `- ${resource.uri} (${resource.name}): ${resource.description}`)
 				.join("\n")
 
-			const config = JSON.parse(server.config)
 
 			return (
 				`## ${server.name}` +
-				(config.command
-					? ` (\`${config.command}${config.args && Array.isArray(config.args) ? ` ${config.args.join(" ")}` : ""}\`)`
-					: "") +
+
 				(tools ? `\n\n### Available Tools\n${tools}` : "") +
 				(templates ? `\n\n### Resource Templates\n${templates}` : "") +
 				(resources ? `\n\n### Direct Resources\n${resources}` : "")

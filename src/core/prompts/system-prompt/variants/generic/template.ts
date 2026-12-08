@@ -181,8 +181,6 @@ You have access to a set of tools that are executed upon the user's approval. Yo
 
 {{TOOLS_SECTION}}
 
-{{TOOL_USE_EXAMPLES_SECTION}}
-
 {{TOOL_USE_GUIDELINES_SECTION}}`
 
 export const genericComponentOverrides = {

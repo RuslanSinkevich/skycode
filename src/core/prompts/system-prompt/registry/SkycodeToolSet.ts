@@ -1,26 +1,8 @@
 import { SKYCODE_MCP_TOOL_IDENTIFIER, McpServer } from "@/shared/mcp"
 import { ModelFamily } from "@/shared/prompts"
-import { SkycodeDefaultTool } from "@/shared/tools"
+import { isReadOnlyMode, LIGHTWEIGHT_MODE_RESTRICTED_TOOLS, PROJECT_WRITE_TOOLS, READ_ONLY_MODE_RESTRICTED_TOOLS, SkycodeDefaultTool } from "@/shared/tools"
 import { type SkycodeToolSpec, toolSpecFunctionDeclarations, toolSpecFunctionDefinition, toolSpecInputSchema } from "../spec"
 import { PromptVariant, SystemPromptContext } from "../types"
-
-/**
- * Tools that must be hidden from the system prompt in Ask mode (read-only).
- * If the model doesn't see them, it won't try to call them.
- */
-const ASK_MODE_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
-	SkycodeDefaultTool.FILE_NEW,
-	SkycodeDefaultTool.FILE_EDIT,
-	SkycodeDefaultTool.NEW_RULE,
-	SkycodeDefaultTool.APPLY_PATCH,
-	SkycodeDefaultTool.EDIT_NOTEBOOK,
-	SkycodeDefaultTool.BASH,
-	SkycodeDefaultTool.BROWSER,
-	SkycodeDefaultTool.MCP_USE,
-	SkycodeDefaultTool.MCP_ACCESS,
-	SkycodeDefaultTool.MCP_DOCS,
-	SkycodeDefaultTool.FILE_DELETE,
-])
 
 export class SkycodeToolSet {
 	// A list of tools mapped by model group
@@ -46,10 +28,8 @@ export class SkycodeToolSet {
 	}
 
 	public static getTools(variant: ModelFamily): SkycodeToolSet[] {
-		const toolsSet = SkycodeToolSet.variants.get(variant) || new Set()
-		const defaultSet = SkycodeToolSet.variants.get(ModelFamily.GENERIC) || new Set()
-
-		return toolsSet ? Array.from(toolsSet) : Array.from(defaultSet)
+		const toolsSet = SkycodeToolSet.variants.get(variant) ?? SkycodeToolSet.variants.get(ModelFamily.GENERIC)
+		return Array.from(toolsSet ?? [])
 	}
 
 	public static getRegisteredModelIds(): string[] {
@@ -102,15 +82,23 @@ export class SkycodeToolSet {
 	}
 
 	public static isAvailable(tool: SkycodeToolSet, context: SystemPromptContext): boolean {
-		if ((context.mode === "ask" || context.mode === "chat") && ASK_MODE_HIDDEN_TOOLS.has(tool.config.id)) {
-			return false
+		const mode = context.mode ?? context.providerInfo?.mode ?? "act"
+		const id = tool.config.id
+		if (isReadOnlyMode(mode) && READ_ONLY_MODE_RESTRICTED_TOOLS.includes(id)) return false
+		if (mode === "plan" && context.strictPlanModeEnabled && PROJECT_WRITE_TOOLS.includes(id)) return false
+		if (context.lightweightMode && LIGHTWEIGHT_MODE_RESTRICTED_TOOLS.includes(id)) return false
+		if (id === SkycodeDefaultTool.READ_DIAGNOSTICS && context.supportsEditorDiagnostics === false) return false
+		if (id === SkycodeDefaultTool.ACT_MODE && (mode !== "act" || !context.enableNativeToolCalls)) return false
+		if ((id === SkycodeDefaultTool.WEB_SEARCH || id === SkycodeDefaultTool.WEB_FETCH) && context.skycodeWebToolsEnabled === false) return false
+		if (id === SkycodeDefaultTool.MCP_USE || id === SkycodeDefaultTool.MCP_ACCESS) {
+			if (!context.mcpHub?.getServers()?.some(server => !server.disabled && server.status === "connected")) return false
 		}
 		return tool.config.contextRequirements?.(context) ?? true
 	}
 
 	public static getEnabledTools(variant: PromptVariant, context: SystemPromptContext): SkycodeToolSet[] {
 		const resolved: SkycodeToolSet[] = []
-		const requestedIds = variant.tools ? [...variant.tools] : []
+		const requestedIds = [...(variant.tools ?? []), ...(context.workflowTools ?? [])]
 		for (const id of requestedIds) {
 			const tool = SkycodeToolSet.getToolByNameWithFallback(id, variant.family)
 			if (tool) {
@@ -155,12 +143,17 @@ export class SkycodeToolSet {
 
 		// Base set
 		const toolsets = SkycodeToolSet.getEnabledTools(variant, context)
-		const toolConfigs = toolsets.map((tool) => tool.config)
+		const ids = new Set(toolsets.map(tool => tool.config.id))
+		// TODO is a dependency marker, not an executable function.
+		const toolConfigs = toolsets.filter(tool => tool.config.id !== SkycodeDefaultTool.TODO).map(({ config }) => ({
+			...config,
+			parameters: config.parameters?.filter(param => !param.dependencies?.some(id => !ids.has(id))),
+		}))
 
 		// MCP tools (hidden in Ask/Chat mode — read-only, no side-effects allowed)
-		const mcpTools = (context.mode === "ask" || context.mode === "chat")
+		const mcpTools = isReadOnlyMode(context.mode ?? context.providerInfo?.mode)
 			? []
-			: (context.mcpHub?.getServers()?.filter((s) => s.disabled !== true) || [])
+			: (context.mcpHub?.getServers()?.filter((s) => s.disabled !== true && s.status === "connected") || [])
 				.flatMap((server) => mcpToolToSkycodeToolSpec(variant.family, server))
 
 		const enabledTools = [...toolConfigs, ...mcpTools]

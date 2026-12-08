@@ -2,11 +2,8 @@ import { isGPT5ModelFamily, isNextGenModelProvider } from "@utils/model-utils"
 import { ModelFamily } from "@/shared/prompts"
 import { Logger } from "@/shared/services/Logger"
 import { SkycodeDefaultTool } from "@/shared/tools"
-import { SystemPromptSection } from "../../templates/placeholders"
-import { createVariant } from "../variant-builder"
+import { COMMON_PROMPT_COMPONENTS, createVariant } from "../variant-builder"
 import { validateVariant } from "../variant-validator"
-import { GPT_5_TEMPLATE_OVERRIDES } from "./template"
-import { GENERIC_SYSTEM_INFO } from "../generic/template"
 
 // Type-safe variant configuration using the builder pattern
 export const config = createVariant(ModelFamily.GPT_5)
@@ -29,22 +26,7 @@ export const config = createVariant(ModelFamily.GPT_5)
 			!context.enableNativeToolCalls
 		)
 	})
-	.template(GPT_5_TEMPLATE_OVERRIDES.BASE)
-	.components(
-		SystemPromptSection.AGENT_ROLE,
-		SystemPromptSection.TOOL_USE,
-		SystemPromptSection.TASK_PROGRESS,
-		SystemPromptSection.MCP,
-		SystemPromptSection.EDITING_FILES,
-		SystemPromptSection.ACT_VS_PLAN,
-		SystemPromptSection.CAPABILITIES,
-		SystemPromptSection.FEEDBACK,
-		SystemPromptSection.RULES,
-		SystemPromptSection.SYSTEM_INFO,
-		SystemPromptSection.OBJECTIVE,
-		SystemPromptSection.USER_INSTRUCTIONS,
-		SystemPromptSection.SKILLS,
-	)
+	.components(...COMMON_PROMPT_COMPONENTS)
 	.tools(
 		SkycodeDefaultTool.BASH,
 		SkycodeDefaultTool.CHECK_BACKGROUND,
@@ -77,13 +59,6 @@ export const config = createVariant(ModelFamily.GPT_5)
 		MODEL_FAMILY: ModelFamily.GPT_5,
 	})
 	.config({})
-	// Override the RULES component with custom template
-	.overrideComponent(SystemPromptSection.RULES, {
-		template: GPT_5_TEMPLATE_OVERRIDES.RULES,
-	})
-	.overrideComponent(SystemPromptSection.SYSTEM_INFO, {
-		template: GENERIC_SYSTEM_INFO,
-	})
 	.build()
 
 // Compile-time validation

@@ -244,12 +244,12 @@ export class OpenAiHandler implements ApiHandler {
 			if (chunk.usage) {
 				observeRequestUsage(contextObservation, chunk.usage)
 				const promptTokens = chunk.usage.prompt_tokens || 0
-				const cachedTokens = chunk.usage.prompt_tokens_details?.cached_tokens || 0
+				const cachedTokens = chunk.usage.prompt_tokens_details?.cached_tokens ?? (chunk.usage as { prompt_cache_hit_tokens?: number }).prompt_cache_hit_tokens ?? 0
 				// @ts-expect-error-next-line
 				const cacheMissTokens = chunk.usage.prompt_cache_miss_tokens || 0
 				yield {
 					type: "usage",
-					inputTokens: promptTokens - cachedTokens,
+					inputTokens: Math.max(0, promptTokens - cachedTokens - cacheMissTokens),
 					outputTokens: chunk.usage.completion_tokens || 0,
 					cacheReadTokens: cachedTokens,
 					cacheWriteTokens: cacheMissTokens,

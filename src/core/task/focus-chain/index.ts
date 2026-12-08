@@ -188,78 +188,14 @@ export class FocusChainManager {
 	}
 
 	private generateFullInstructions(): string {
-		// If list exists already exists, we need to remind it to update rather than demand initialization
-		if (this.taskState.currentFocusChainChecklist) {
-			// Parse the current list for counts/stats
-			const { totalItems, completedItems } = parseFocusChainListCounts(this.taskState.currentFocusChainChecklist)
-			const percentComplete = totalItems > 0 ? Math.round((completedItems / totalItems) * 100) : 0
-
-			const introUpdateRequired =
-				"# TODO LIST UPDATE REQUIRED - You MUST include the task_progress parameter in your NEXT tool call."
-			const listCurrentProgress = `**Current Progress: ${completedItems}/${totalItems} items completed (${percentComplete}%)**`
-			const userHasUpdatedList =
-				"**CRITICAL INFORMATION:** The user has modified this todo list - review ALL changes carefully"
-
-			// If user has updated the list, inform the model (and provide latest copy)
-			if (this.taskState.todoListWasUpdatedByUser) {
-				return `\n\n
-				${introUpdateRequired}\n
-				${listCurrentProgress}\n
-				\n
-				${this.taskState.currentFocusChainChecklist}\n
-				${userHasUpdatedList}\n
-				${FocusChainPrompts.reminder}\n
-			`
-
-				// If there are no user changes, proceed with reminders based on list progress
-			} else {
-				let progressBasedMessageStub = ""
-				// If there are items on the list, but none have been completed yet, remind the model to update the list when appropriate
-				if (completedItems === 0 && totalItems > 0) {
-					progressBasedMessageStub =
-						"\n\n**Note:** No items are marked complete yet. As you work through the task, remember to mark items as complete when finished."
-				} else if (percentComplete >= 25 && percentComplete < 50) {
-					progressBasedMessageStub = `\n\n**Note:** ${percentComplete}% of items are complete.`
-				} else if (percentComplete >= 50 && percentComplete < 75) {
-					progressBasedMessageStub = `\n\n**Note:** ${percentComplete}% of items are complete. Proceed with the task.`
-				} else if (percentComplete >= 75) {
-					progressBasedMessageStub = `\n\n**Note:** ${percentComplete}% of items are complete! Focus on finishing the remaining items.`
-				}
-				// Every item on the list has been completed. Hooray!
-				else if (completedItems === totalItems && totalItems > 0) {
-					progressBasedMessageStub = FocusChainPrompts.completed
-						.replace("{{totalItems}}", totalItems.toString())
-						.replace("{{currentFocusChainChecklist}}", () => this.taskState.currentFocusChainChecklist ?? "")
-				}
-
-				// Return with progress-based stub
-				return `\n
-				${introUpdateRequired}\n
-				${listCurrentProgress}\n
-				${this.taskState.currentFocusChainChecklist}\n
-				\n
-				${FocusChainPrompts.reminder}\n
-				${progressBasedMessageStub}\n
-				`
-			}
-		}
-		// When switching from Plan to Act, request that a new list be generated
-		else if (this.taskState.didRespondToPlanAskBySwitchingMode) {
-			return `${FocusChainPrompts.initial}`
-		}
-
-		// When in plan mode, lists are optional. TODO - May want to improve this soft prompt approach in a future version
-		else if (this.getMode() === "plan") {
-			return FocusChainPrompts.planModeReminder
-		} else {
-			// Check if we're early in the task
-			const isEarlyInTask = this.taskState.apiRequestCount < 10
-			if (isEarlyInTask) {
-				return FocusChainPrompts.recommended
-			} else {
-				return FocusChainPrompts.apiRequestCount.replace("{{apiRequestCount}}", this.taskState.apiRequestCount.toString())
-			}
-		}
+		const checklist = this.taskState.currentFocusChainChecklist
+		if (!checklist) return this.generateShortReminder()
+		const { totalItems, completedItems } = parseFocusChainListCounts(checklist)
+		const status = this.taskState.todoListWasUpdatedByUser ? "The user edited the checklist." : "Current checklist."
+		const next = completedItems === totalItems && totalItems > 0
+			? "If the requested task is verified, finish; otherwise update the remaining authorized work."
+			: FocusChainPrompts.reminder
+		return `${status} (${completedItems}/${totalItems} done)\n${checklist}\n${next}`
 	}
 
 	/**

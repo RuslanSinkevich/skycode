@@ -2,11 +2,8 @@ import { isGPT5ModelFamily, isLocalModel, isNextGenModelFamily, isNextGenModelPr
 import { ModelFamily } from "@/shared/prompts"
 import { Logger } from "@/shared/services/Logger"
 import { SkycodeDefaultTool } from "@/shared/tools"
-import { SystemPromptSection } from "../../templates/placeholders"
-import { createVariant } from "../variant-builder"
+import { COMMON_PROMPT_COMPONENTS, createVariant } from "../variant-builder"
 import { validateVariant } from "../variant-validator"
-import { baseTemplate, rules_template } from "./template"
-import { GENERIC_SYSTEM_INFO } from "../generic/template"
 
 // Type-safe variant configuration using the builder pattern
 export const config = createVariant(ModelFamily.NEXT_GEN)
@@ -32,22 +29,7 @@ export const config = createVariant(ModelFamily.NEXT_GEN)
 			!(isGPT5ModelFamily(modelId) && !modelId.includes("chat"))
 		)
 	})
-	.template(baseTemplate)
-	.components(
-		SystemPromptSection.AGENT_ROLE,
-		SystemPromptSection.TOOL_USE,
-		SystemPromptSection.TASK_PROGRESS,
-		SystemPromptSection.MCP,
-		SystemPromptSection.EDITING_FILES,
-		SystemPromptSection.ACT_VS_PLAN,
-		SystemPromptSection.CAPABILITIES,
-		SystemPromptSection.FEEDBACK,
-		SystemPromptSection.RULES,
-		SystemPromptSection.SYSTEM_INFO,
-		SystemPromptSection.OBJECTIVE,
-		SystemPromptSection.USER_INSTRUCTIONS,
-		SystemPromptSection.SKILLS,
-	)
+	.components(...COMMON_PROMPT_COMPONENTS)
 	.tools(
 		// Strong model: BASH high priority, full toolset
 		SkycodeDefaultTool.BASH,
@@ -84,13 +66,6 @@ export const config = createVariant(ModelFamily.NEXT_GEN)
 		MODEL_FAMILY: ModelFamily.NEXT_GEN,
 	})
 	.config({})
-	// Override the RULES component with custom template
-	.overrideComponent(SystemPromptSection.RULES, {
-		template: rules_template,
-	})
-	.overrideComponent(SystemPromptSection.SYSTEM_INFO, {
-		template: GENERIC_SYSTEM_INFO,
-	})
 	.build()
 
 // Compile-time validation

@@ -8,8 +8,44 @@ import { describe, it } from "mocha"
 import { atomicWriteFile } from "../../core/storage/atomic-write"
 import { acquireEngineLock } from "../../hosts/node/NodeEngineLock"
 import { resolveNodeBinary } from "../../hosts/node/NodeBinaryResolver"
+import { discoverEnginePairing, publishEnginePairing } from "../EnginePairing"
+import { authorizeManagedWorkspace, revokeManagedWorkspace, startManagedEngine } from "../EngineManager"
 
 describe("Engine reliability", () => {
+	it("prefers the paired editor and preserves explicit standalone selection", async () => {
+		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "skycode-pairing-"))
+		const cleanup: Array<() => Promise<void>> = []
+		try {
+			const token = "a".repeat(64)
+			const standaloneId = "b".repeat(32)
+			const embeddedId = "c".repeat(32)
+			cleanup.push(await publishEnginePairing({ workspace, host: "standalone" }, "ws://127.0.0.1:12345/rpc", token, standaloneId))
+			assert.equal((await discoverEnginePairing(workspace))?.instanceId, standaloneId)
+			const releaseEditor = await publishEnginePairing({ workspace, host: "embedded" }, "ws://127.0.0.1:12346/rpc", token, embeddedId)
+			cleanup.push(releaseEditor)
+			assert.equal((await discoverEnginePairing(workspace))?.instanceId, embeddedId)
+			assert.equal((await discoverEnginePairing(workspace, "standalone"))?.instanceId, standaloneId)
+			await releaseEditor()
+			assert.equal((await discoverEnginePairing(workspace))?.instanceId, standaloneId)
+		} finally {
+			for (const release of cleanup.reverse()) await release()
+			await fs.rm(workspace, { recursive: true, force: true })
+		}
+	})
+	it("does not spawn a managed standalone engine while an editor pairing exists", async () => {
+		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "skycode-editor-owner-"))
+		let release: (() => Promise<void>) | undefined
+		try {
+			await authorizeManagedWorkspace(workspace)
+			release = await publishEnginePairing({ workspace, host: "embedded" }, "ws://127.0.0.1:12345/rpc", "a".repeat(64), "b".repeat(32))
+			await assert.rejects(startManagedEngine(workspace), /VS Code Engine is paired/)
+			assert.equal(await discoverEnginePairing(workspace, "standalone"), undefined)
+		} finally {
+			await release?.()
+			await revokeManagedWorkspace(workspace)
+			await fs.rm(workspace, { recursive: true, force: true })
+		}
+	})
 	it("reclaims a dead owner and excludes concurrent writers", async () => {
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "skycode-lock-"))
 		const lock = path.join(dir, "engine.lock")

@@ -2,22 +2,22 @@ import { SystemPromptSection } from "../templates/placeholders"
 import { TemplateEngine } from "../templates/TemplateEngine"
 import type { PromptVariant, SystemPromptContext } from "../types"
 
-const AGENT_ROLE = [
-	"You are Skycode AI,",
-	"a highly skilled software engineer",
-	"with extensive knowledge in many programming languages, frameworks, design patterns, and best practices.",
-]
-
-const CHAT_MODE_AGENT_ROLE =
-	"You are Skycode AI, a versatile conversational assistant. " +
-	"You can discuss ANY topic — technology, science, philosophy, daily life, creative ideas, and more. " +
-	"Do NOT assume the user wants to talk about code. Just have a natural conversation. " +
-	"If the user asks about code or their project, you can help — but don't bring it up first. " +
-	"You also have access to read-only tools (read files, search code, web search) that you can use ONLY when the user explicitly asks."
+export const getAgentRoleText = (context: SystemPromptContext): string => {
+	const mode = context.mode ?? context.providerInfo?.mode ?? "act"
+	const role = mode === "chat"
+		? "You are Skycode AI, a conversational assistant. Do not assume every question is about code."
+		: "You are Skycode AI, a software engineering assistant. Understand the task, act on evidence, and deliver the requested result."
+	const language = context.alwaysThinkInPreferredLanguage
+		? ` Think in ${context.preferredLanguage || "the user's preferred language"}. Preserve code and technical identifiers.`
+		: ""
+	// Hermes text-only compatibility: a reasoning delimiter, not a separate behavior.
+	const reasoningFormat = !context.enableNativeToolCalls && /hermes/i.test(context.providerInfo?.model?.id ?? "")
+		? " Use <think>...</think> for reasoning before the answer or tool call."
+		: ""
+	return role + language + reasoningFormat
+}
 
 export async function getAgentRoleSection(variant: PromptVariant, context: SystemPromptContext): Promise<string> {
-	const defaultTemplate = context.mode === "chat" ? CHAT_MODE_AGENT_ROLE : AGENT_ROLE.join(" ")
-	const template = variant.componentOverrides?.[SystemPromptSection.AGENT_ROLE]?.template || defaultTemplate
-
+	const template = variant.componentOverrides?.[SystemPromptSection.AGENT_ROLE]?.template || getAgentRoleText
 	return new TemplateEngine().resolve(template, context, {})
 }

@@ -51,6 +51,36 @@ export enum SkycodeDefaultTool {
 	MEMORY_FORGET = "forget",
 }
 
+// Project mutation policy used both by tool declaration and execution.
+export const PROJECT_WRITE_TOOLS: readonly SkycodeDefaultTool[] = [
+	SkycodeDefaultTool.FILE_NEW,
+	SkycodeDefaultTool.FILE_EDIT,
+	SkycodeDefaultTool.NEW_RULE,
+	SkycodeDefaultTool.APPLY_PATCH,
+	SkycodeDefaultTool.EDIT_NOTEBOOK,
+	SkycodeDefaultTool.FILE_DELETE,
+	SkycodeDefaultTool.DELETE_BLOCK,
+	SkycodeDefaultTool.REPLACE_TEXT,
+]
+
+export const READ_ONLY_MODE_RESTRICTED_TOOLS: readonly SkycodeDefaultTool[] = [
+	...PROJECT_WRITE_TOOLS,
+	SkycodeDefaultTool.BASH,
+	SkycodeDefaultTool.BROWSER,
+	SkycodeDefaultTool.MCP_USE,
+	SkycodeDefaultTool.MCP_ACCESS,
+	SkycodeDefaultTool.MCP_DOCS,
+]
+
+export const LIGHTWEIGHT_MODE_RESTRICTED_TOOLS: readonly SkycodeDefaultTool[] = [
+	SkycodeDefaultTool.BASH,
+	SkycodeDefaultTool.FILE_EDIT,
+	SkycodeDefaultTool.APPLY_PATCH,
+	SkycodeDefaultTool.FILE_DELETE,
+]
+
+export const isReadOnlyMode = (mode: string | undefined): boolean => mode === "ask" || mode === "chat"
+
 // Array of all tool names for compatibility
 // Automatically generated from the enum values
 export const toolUseNames = Object.values(SkycodeDefaultTool) as SkycodeDefaultTool[]

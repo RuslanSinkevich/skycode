@@ -1,14 +1,11 @@
-import { isGLMModelFamily, isLocalModel, isNextGenModelFamily, isNextGenModelProvider } from "@utils/model-utils"
 import { ModelFamily } from "@/shared/prompts"
 import { Logger } from "@/shared/services/Logger"
 import { SkycodeDefaultTool } from "@/shared/tools"
-import { SystemPromptSection } from "../../templates/placeholders"
-import { createVariant } from "../variant-builder"
+import { COMMON_PROMPT_COMPONENTS, createVariant } from "../variant-builder"
 import { validateVariant } from "../variant-validator"
-import { baseTemplate, genericComponentOverrides } from "./template"
 
 export const config = createVariant(ModelFamily.GENERIC)
-	.description("The fallback prompt for generic use cases and models.")
+	.description("Standard capability-based tool profile, independent of model family.")
 	.version(1)
 	.tags("fallback", "stable")
 	.labels({
@@ -16,48 +13,15 @@ export const config = createVariant(ModelFamily.GENERIC)
 		fallback: 1,
 		use_native_tools: 1,
 	})
-	// Generic matcher - fallback for everything that doesn't match other variants
-	// This will match anything that doesn't match the other specific variants
-	.matcher((context) => {
-		const providerInfo = context.providerInfo
-		if (!providerInfo.providerId || !providerInfo.model.id) {
-			return true
-		}
-		const modelId = providerInfo.model.id.toLowerCase()
-		return (
-			// Not a local model with compact prompt enabled
-			!(providerInfo.customPrompt === "compact" && isLocalModel(providerInfo)) &&
-			// Not a next-gen model
-			!(isNextGenModelProvider(providerInfo) && isNextGenModelFamily(modelId)) &&
-			// Not a GLM model
-			!isGLMModelFamily(modelId)
-		)
-	})
-	.template(baseTemplate)
-	.components(
-		SystemPromptSection.AGENT_ROLE,
-		SystemPromptSection.TOOL_USE,
-		SystemPromptSection.TASK_PROGRESS,
-		SystemPromptSection.MCP,
-		SystemPromptSection.EDITING_FILES,
-		SystemPromptSection.ACT_VS_PLAN,
-		SystemPromptSection.CAPABILITIES,
-		SystemPromptSection.RULES,
-		SystemPromptSection.SYSTEM_INFO,
-		SystemPromptSection.OBJECTIVE,
-		SystemPromptSection.USER_INSTRUCTIONS,
-		SystemPromptSection.SKILLS,
-	)
-	.overrideComponent(SystemPromptSection.AGENT_ROLE, genericComponentOverrides[SystemPromptSection.AGENT_ROLE])
-	.overrideComponent(SystemPromptSection.TOOL_USE, genericComponentOverrides[SystemPromptSection.TOOL_USE])
-	.overrideComponent(SystemPromptSection.RULES, genericComponentOverrides[SystemPromptSection.RULES])
-	.overrideComponent(SystemPromptSection.SYSTEM_INFO, genericComponentOverrides[SystemPromptSection.SYSTEM_INFO])
+	.matcher(() => true)
+	.components(...COMMON_PROMPT_COMPONENTS)
 	.tools(
 		// Priority 1: File operations (main work)
 		SkycodeDefaultTool.FILE_READ,
 		SkycodeDefaultTool.READ_SYMBOL,
 		SkycodeDefaultTool.FILE_NEW,
 		SkycodeDefaultTool.FILE_EDIT,
+		SkycodeDefaultTool.EDIT_NOTEBOOK,
 		// Priority 2: Search & exploration
 		SkycodeDefaultTool.CODEBASE_SEARCH,
 		SkycodeDefaultTool.SEARCH,
@@ -67,6 +31,7 @@ export const config = createVariant(ModelFamily.GENERIC)
 		SkycodeDefaultTool.READ_DIAGNOSTICS,
 		// Priority 3: External sources
 		SkycodeDefaultTool.WEB_SEARCH,
+		SkycodeDefaultTool.WEB_FETCH,
 		SkycodeDefaultTool.MCP_USE,
 		SkycodeDefaultTool.MCP_ACCESS,
 		SkycodeDefaultTool.MCP_DOCS,
@@ -81,6 +46,7 @@ export const config = createVariant(ModelFamily.GENERIC)
 		// Priority 6: Flow control (lowest — model should DO work, not ask/switch)
 		SkycodeDefaultTool.ATTEMPT,
 		SkycodeDefaultTool.PLAN_MODE,
+		SkycodeDefaultTool.ACT_MODE,
 		SkycodeDefaultTool.ASK,
 		SkycodeDefaultTool.SHOW_VISUAL,
 		SkycodeDefaultTool.SHOW_CHART,

@@ -66,7 +66,7 @@ export class PlanModeRespondHandler implements IToolHandler, IPartialBlockHandle
 		}
 
 		// Auto-switch to Act mode while in yolo mode
-		if ((config.mode === "plan" || config.mode === "ask" || config.mode === "chat") && config.yoloModeToggled && !needsMoreExploration) {
+		if (config.mode === "plan" && config.yoloModeToggled && !needsMoreExploration) {
 			// Trigger automatic mode switch
 			const switchSuccessful = await config.callbacks.switchToActMode()
 

@@ -70,7 +70,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -99,7 +99,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -129,7 +129,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -159,7 +159,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -205,7 +205,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -238,7 +238,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -271,7 +271,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -286,7 +286,7 @@
     "type": "function",
     "function": {
       "name": "list_files",
-      "description": "Request to list files and directories within the specified directory. If recursive is true, it will list all files and directories recursively. If recursive is false or not provided, it will only list the top-level contents. Do not use this tool to confirm the existence of files you may have created, as the user will let you know if the files were created successfully or not.",
+      "description": "Request to list files and directories within the specified directory. If recursive is true, it will list all files and directories recursively. If recursive is false or not provided, it will only list the top-level contents. Use the result of a file-editing tool as evidence of its outcome; list files only when additional verification is needed.",
       "strict": false,
       "parameters": {
         "type": "object",
@@ -301,7 +301,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -330,7 +330,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -355,7 +355,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -436,7 +436,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -470,7 +470,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -499,7 +499,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -587,7 +587,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -621,7 +621,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [
@@ -637,7 +637,7 @@
     "type": "function",
     "function": {
       "name": "attempt_completion",
-      "description": "Once you've completed the user's task, use this tool to present the final result to the user, including a brief and very short (1-2 paragraph) summary of the task and what was done to resolve it. Provide the basics, hitting the highlights, but do delve into the specifics. You should only call this tool when you have completed all tasks in the task_progress list, and completed all changes that are necessary to satisfy the user's request. You should not provide the contents of the task_progress list in the result parameter, it must be included in the task_progress parameter.",
+      "description": "Present the requested result concisely, with verified outcomes and any remaining blockers. Do not claim success for failed or unverified actions. Include an updated task_progress checklist if used.",
       "strict": false,
       "parameters": {
         "type": "object",
@@ -666,7 +666,7 @@
     "type": "function",
     "function": {
       "name": "plan_mode_respond",
-      "description": "Respond to the user's inquiry in an effort to plan a solution to the user's task. This tool should ONLY be used when you have already explored the relevant files and are ready to present a concrete plan. DO NOT use this tool to announce what files you're going to read - just read them first. This tool is only available in PLAN MODE. The environment_details will specify the current mode; if it is not PLAN_MODE then you should not use this tool.\nHowever, if while writing your response you realize you actually need to do more exploration before providing a complete plan, you can add the optional needs_more_exploration parameter to indicate this. This allows you to acknowledge that you should have done more exploration first, and signals that your next message will use exploration tools instead.",
+      "description": "Respond to the user in Plan or Chat mode. Gather relevant evidence when the request requires it; general questions need no project exploration. Present a plan when requested. If the tool supports needs_more_exploration, set it when further investigation is required.",
       "strict": false,
       "parameters": {
         "type": "object",
@@ -706,7 +706,7 @@
           },
           "task_progress": {
             "type": "string",
-            "description": "A checklist showing task progress after this tool use is completed. The task_progress parameter must be included as a separate parameter inside of the parent tool call, it must be separate from other parameters such as content, arguments, etc. (See 'UPDATING TASK PROGRESS' section for more details)"
+            "description": "Updated Markdown checklist; include as a separate parameter, not inside content or arguments."
           }
         },
         "required": [

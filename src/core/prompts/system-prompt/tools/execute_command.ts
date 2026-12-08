@@ -9,7 +9,7 @@ const TIMEOUT_PARAM = {
 	required: false,
 	type: "integer" as const,
 	instruction:
-		"Optional timeout in seconds. While the command runs the task is not blocked: after the timeout the command keeps running (in the background for standalone terminals, in the terminal for VSCode) and you get its background id — check it later with check_background_command. Default is 20s for the VSCode terminal and 120s for background execution. Increase for long builds/installs/tests (e.g. 300 for npm install, 600 for heavy builds).",
+		"Timeout in seconds (default: VS Code 20, background 120). After timeout the process keeps running; use its ID with check_background_command. Increase for long builds/tests.",
 	usage: "120",
 }
 
@@ -30,7 +30,7 @@ const GENERIC: SkycodeToolSpec = {
 	variant: ModelFamily.GENERIC,
 	id: SkycodeDefaultTool.BASH,
 	name: "execute_command",
-	description: `Request to execute a CLI command on the system. Use this when you need to perform system operations or run specific commands to accomplish any step in the user's task. You must tailor your command to the user's system and provide a clear explanation of what the command does. Issue independent operations as separate commands so the user can review each one. Prefer a direct command such as Test-Path over wrapping it in a conditional. Prefer to execute complex CLI commands over creating executable scripts, as they are more flexible and easier to run. Commands will be executed in the current working directory: {{CWD}}{{MULTI_ROOT_HINT}}`,
+	description: `Run a shell command from {{CWD}}{{MULTI_ROOT_HINT}}. Use the current shell syntax and separate independent operations for review. Never substitute commands for source editing tools.`,
 	parameters: [
 		{
 			name: "command",

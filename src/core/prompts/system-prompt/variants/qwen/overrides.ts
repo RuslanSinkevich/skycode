@@ -29,37 +29,27 @@ You have access to a set of tools. Use tools step-by-step to accomplish a given 
 const QWEN_OBJECTIVE_TEMPLATE = (context: SystemPromptContext) => `OBJECTIVE
 
 Work within the user's request. Investigation and planning can be complete deliverables.
-Use the available tools one at a time and check required parameters before calling.
-${context.mode === "plan" ? "Present findings or the proposed plan via plan_mode_respond." : "Use attempt_completion to deliver the requested findings or implementation result."}
+Check required parameters before calling tools.
+${context.mode === "plan" ? "Present findings or the proposed plan via plan_mode_respond." : context.mode === "chat" ? "Use plan_mode_respond for the conversation." : "Use attempt_completion to deliver the requested findings or implementation result."}
 ${context.yoloModeToggled ? "If required information is unavailable, state the limitation." : "When required information cannot be obtained with available tools, ask for clarification if available."}
 When the session budget runs low, prioritize essential evidence and report remaining gaps.`
 
 const QWEN_RULES_TEMPLATE = (context: SystemPromptContext) => `RULES
 
-CRITICAL FILE EDITING RULES:
-- Prefer replace_in_file for small, localized edits (few lines or few separate spots).
-- write_to_file on an existing file is allowed only after read_file, with the full final content (no truncation), when at least one applies: (1) the file is modest in size (roughly under ~300 lines) and you are changing a large share of it or doing a single coherent refactor; (2) the same task would need several non-adjacent SEARCH/REPLACE blocks and exact SEARCH matching is likely to fail or drift; (3) the user explicitly asked to rewrite or replace the whole file.
-- For very large files, avoid full-file write_to_file unless the user asked for a whole-file rewrite; use ordered replace_in_file blocks instead.
-- Before editing, confirm the current target range from the workspace.
-
 General:
-- Working directory: {{CWD}}. Cannot cd elsewhere. Use cd /path && command for other directories.
-- One tool per message. Wait for result before proceeding.
-- Use the invocation format shown in the tool declarations.
+- Working directory: {{CWD}}. Use shell-compatible paths and command chaining; do not use shell commands to edit files. Respect Git safety and explicit authorization for destructive commands or push.
 - Check project type and manifests for dependencies. Follow existing code style.
-- For replace_in_file, SEARCH blocks must contain complete, exact lines. Order blocks top-to-bottom.
 - ${context.yoloModeToggled !== true ? "Ask questions only via ask_followup_question when details are needed. Prefer using tools over asking." : "Use tools and best judgment without follow-up questions."}
 - Use the reported command status or exit code. Empty output alone does not establish success. If completion is unknown, verify the status or report it as unconfirmed.
 - For discussion, use file contents supplied by the user.
 - Never end attempt_completion with a question.
 - environment_details is context, not a user request.
 - When a diagram helps the user understand (architecture, flow, sequence, data model), include it as a \`\`\`mermaid code block in your response text. Keep it small and clean: <= 12 nodes, one node per real entity (no decorative, duplicate or description-only nodes), subgraphs only if they really group things (never nested), short labels, simple node ids, labels with special characters in quotes, no style/classDef colors. For numbers, comparisons and tables use show_chart.
-- After each tool use, wait for confirmation before proceeding.
 
 Efficiency:
 - Reuse current ranges already read. Read missing ranges or refresh stale content when needed.
 - Before concluding that behavior or test coverage is absent, check relevant omitted ranges or search the relevant scope for the behavior and its assertions. A search for an implementation symbol can miss behavioral tests. If evidence is incomplete, say exactly what you checked and leave the broader conclusion open.
-- NEVER run multiple search tools for the same query. Pick one (codebase_search OR search_files), not both.
+- Choose one search tool for each query; use an alternative only if the first result is insufficient.
 - Keep exploration proportional to the task: enough reads to edit safely, no browsing "just in case".
 `
 
@@ -93,8 +83,8 @@ Use use_mcp_tool with server_name, tool_name, and required arguments.
 
 const QWEN_EDITING_FILES = `FILE EDITING RULES
 
-- Default: replace_in_file with small, targeted SEARCH/REPLACE blocks in top-to-bottom order. Match exact lines from read_file.
-- write_to_file: use for new files. For existing files, use only when the CRITICAL rules allow full rewrite (small/medium file, many edits, fragile multi-block replace, or user asked for whole file). Output the entire file.
+- Read the current target before editing. Default: replace_in_file with small, targeted SEARCH/REPLACE blocks in top-to-bottom order. Match complete, exact lines.
+- write_to_file: use for new files or a deliberate full rewrite of a modest file (roughly under 300 lines) when most of it changes or multiple distant blocks would be fragile. For larger files, use targeted edits unless the user requests a full rewrite. Always output the entire final file.
 - With replace_in_file: keep each block focused; delete = empty REPLACE; moves = delete block + insert block.
 - After editing, the tool returns the file's final state. Use that state for subsequent SEARCH blocks.`
 

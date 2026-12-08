@@ -2,12 +2,8 @@ import { ModelFamily } from "@/shared/prompts"
 import { Logger } from "@/shared/services/Logger"
 import { SkycodeDefaultTool } from "@/shared/tools"
 import { isQwenModelFamily } from "@/utils/model-utils"
-import { SystemPromptSection } from "../../templates/placeholders"
-import { createVariant } from "../variant-builder"
+import { COMMON_PROMPT_COMPONENTS, createVariant } from "../variant-builder"
 import { validateVariant } from "../variant-validator"
-import { qwenComponentOverrides } from "./overrides"
-import { baseTemplate } from "./template"
-import { GENERIC_SYSTEM_INFO } from "../generic/template"
 
 export const config = createVariant(ModelFamily.QWEN)
 	.description("Prompt optimized for Qwen models with clear, compact instructions.")
@@ -20,21 +16,7 @@ export const config = createVariant(ModelFamily.QWEN)
 	.matcher((context) => {
 		return isQwenModelFamily(context.providerInfo.model.id)
 	})
-	.template(baseTemplate)
-	.components(
-		SystemPromptSection.AGENT_ROLE,
-		SystemPromptSection.TOOL_USE,
-		SystemPromptSection.RULES,
-		SystemPromptSection.ACT_VS_PLAN,
-		SystemPromptSection.CAPABILITIES,
-		SystemPromptSection.EDITING_FILES,
-		SystemPromptSection.MCP,
-		SystemPromptSection.TASK_PROGRESS,
-		SystemPromptSection.SYSTEM_INFO,
-		SystemPromptSection.OBJECTIVE,
-		SystemPromptSection.USER_INSTRUCTIONS,
-		SystemPromptSection.SKILLS,
-	)
+	.components(...COMMON_PROMPT_COMPONENTS)
 	.tools(
 		// Essential tools
 		SkycodeDefaultTool.FILE_READ,
@@ -64,16 +46,6 @@ export const config = createVariant(ModelFamily.QWEN)
 		MODEL_FAMILY: "qwen",
 	})
 	.config({})
-	.overrideComponent(SystemPromptSection.AGENT_ROLE, qwenComponentOverrides[SystemPromptSection.AGENT_ROLE])
-	.overrideComponent(SystemPromptSection.TOOL_USE, qwenComponentOverrides[SystemPromptSection.TOOL_USE])
-	.overrideComponent(SystemPromptSection.OBJECTIVE, qwenComponentOverrides[SystemPromptSection.OBJECTIVE])
-	.overrideComponent(SystemPromptSection.RULES, qwenComponentOverrides[SystemPromptSection.RULES])
-	.overrideComponent(SystemPromptSection.TASK_PROGRESS, qwenComponentOverrides[SystemPromptSection.TASK_PROGRESS])
-	.overrideComponent(SystemPromptSection.MCP, qwenComponentOverrides[SystemPromptSection.MCP])
-	.overrideComponent(SystemPromptSection.EDITING_FILES, qwenComponentOverrides[SystemPromptSection.EDITING_FILES])
-	.overrideComponent(SystemPromptSection.SYSTEM_INFO, {
-		template: GENERIC_SYSTEM_INFO,
-	})
 	.build()
 
 const validationResult = validateVariant({ ...config, id: "qwen" }, { strict: true })

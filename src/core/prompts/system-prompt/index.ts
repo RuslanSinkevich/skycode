@@ -1,3 +1,4 @@
+import { resolveNativeToolCalls } from "@/core/api/tool-protocol"
 import { PromptRegistry } from "./registry/PromptRegistry"
 import type { SystemPromptContext } from "./types"
 
@@ -15,7 +16,5 @@ export { validateVariant } from "./variants/variant-validator"
  */
 export async function getSystemPrompt(context: SystemPromptContext) {
 	const registry = PromptRegistry.getInstance()
-	const systemPrompt = await registry.get(context)
-	const tools = context.enableNativeToolCalls ? registry.nativeTools : undefined
-	return { systemPrompt, tools }
+	return registry.getWithTools({ ...context, enableNativeToolCalls: resolveNativeToolCalls(context.providerInfo, context.enableNativeToolCalls) })
 }

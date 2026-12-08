@@ -51,6 +51,7 @@ CRITICAL CONSTRAINT: You MUST NOT call this tool more than once in a row. After 
 		{
 			name: "task_progress",
 			required: false,
+			dependencies: [SkycodeDefaultTool.TODO],
 			instruction: "A checklist showing task progress with the latest status of each subtasks included previously if any.",
 		},
 	],

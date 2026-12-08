@@ -42,6 +42,9 @@ export class AttemptCompletionHandler implements IToolHandler, IPartialBlockHand
 	async execute(config: TaskConfig, block: ToolUse): Promise<ToolResponse> {
 		const result: string | undefined = block.params.result
 		const command: string | undefined = block.params.command
+		if (command && ((config.mode !== "act" && config.mode !== "debug") || config.services.stateManager.getGlobalSettingsKey("lightweightMode"))) {
+			return formatResponse.toolError("Completion commands are not available in this mode. Report the result without the command parameter.")
+		}
 
 		// Validate required parameters
 		if (!result) {

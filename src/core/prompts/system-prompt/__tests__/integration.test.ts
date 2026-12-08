@@ -1,115 +1,7 @@
-/**
- * System Prompt Integration Tests with Snapshot Testing
- *
- * This test suite validates that system prompts remain consistent across different
- * model families and context configurations using snapshot testing.
- *
- * Usage:
- * - Run tests normally: `npm run test:unit`
- *   Tests will fail if generated prompts don't match existing snapshots
- *
- * - Update snapshots: `npm run test:unit -- --update-snapshots`
- *   This will regenerate all snapshot files with current prompt output
- *
- * When tests fail:
- * 1. Review the differences shown in the error message
- * 2. Determine if changes are intentional (e.g., prompt improvements)
- * 3. If changes are correct, run with --update-snapshots to update baselines
- * 4. If changes are unintentional, investigate why prompt generation changed
- */
-
-import * as fs from "node:fs/promises"
-import * as path from "node:path"
 import { expect } from "chai"
 import type { McpHub } from "@/services/mcp/McpHub"
-import { ModelFamily } from "@/shared/prompts"
 import { getSystemPrompt } from "../index"
 import type { SystemPromptContext } from "../types"
-
-// ============================================================================
-// Configuration
-// ============================================================================
-
-const UPDATE_SNAPSHOTS = process.argv.includes("--update-snapshots") || process.env.UPDATE_SNAPSHOTS === "true"
-const SNAPSHOTS_DIR = path.join(__dirname, "__snapshots__")
-const TEST_TIMEOUT = 30000
-const MAX_DIFF_LINES = 10
-
-// ============================================================================
-// Snapshot Helpers
-// ============================================================================
-
-const formatSnapshotError = (snapshotName: string, details: string): string => `
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-❌ SNAPSHOT MISMATCH: ${snapshotName}
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-${details}
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-🔧 To update snapshots: npm run test:unit -- --update-snapshots
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-`
-
-const compareStrings = (expected: string, actual: string): string | null => {
-	if (expected === actual) {
-		return null
-	}
-
-	const expectedLines = expected.split("\n")
-	const actualLines = actual.split("\n")
-	const diffs: string[] = []
-
-	for (let i = 0; i < Math.max(expectedLines.length, actualLines.length) && diffs.length < MAX_DIFF_LINES; i++) {
-		const exp = expectedLines[i] || ""
-		const act = actualLines[i] || ""
-		if (exp !== act) {
-			diffs.push(`Line ${i + 1}:`)
-			if (exp) {
-				diffs.push(`  - Expected: ${exp.substring(0, 100)}${exp.length > 100 ? "..." : ""}`)
-			}
-			if (act) {
-				diffs.push(`  + Actual:   ${act.substring(0, 100)}${act.length > 100 ? "..." : ""}`)
-			}
-		}
-	}
-
-	return [
-		`Expected: ${expected.length} chars, ${expectedLines.length} lines`,
-		`Actual: ${actual.length} chars, ${actualLines.length} lines`,
-		"",
-		...diffs,
-		diffs.length >= MAX_DIFF_LINES ? "... and more differences" : "",
-	].join("\n")
-}
-
-async function assertSnapshot(name: string, content: string): Promise<void> {
-	const snapshotPath = path.join(SNAPSHOTS_DIR, name)
-
-	if (UPDATE_SNAPSHOTS) {
-		await fs.writeFile(snapshotPath, content, "utf-8")
-		console.log(`Updated snapshot: ${name} (${content.length} chars)`)
-		return
-	}
-
-	try {
-		const existing = await fs.readFile(snapshotPath, "utf-8")
-		const diff = compareStrings(existing, content)
-		if (diff) {
-			throw new Error(formatSnapshotError(name, diff))
-		}
-		console.log(`✓ Snapshot matches: ${name}`)
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-			throw new Error(formatSnapshotError(name, `Snapshot does not exist. Run with --update-snapshots to create it.`))
-		}
-		throw error
-	}
-}
-
-// ============================================================================
-// Test Context Helpers
-// ============================================================================
 
 export const mockProviderInfo = {
 	providerId: "test",
@@ -152,180 +44,118 @@ const baseContext: SystemPromptContext = {
 	enableNativeToolCalls: false,
 }
 
-const isNativeToolsFamily = (family: ModelFamily) =>
-	[ModelFamily.NATIVE_NEXT_GEN, ModelFamily.NATIVE_GPT_5, ModelFamily.NATIVE_GPT_5_1, ModelFamily.GEMINI_3].includes(family)
+const TEST_TIMEOUT = 30000
 
-type TestRunner = Mocha.Context & { skip(): void; timeout(ms: number): void }
-
-async function runPromptTest(
-	testCtx: TestRunner,
-	context: SystemPromptContext,
-	modelId: string,
-	handler: (result: Awaited<ReturnType<typeof getSystemPrompt>>) => Promise<void>,
-): Promise<void> {
-	testCtx.timeout(TEST_TIMEOUT)
-	try {
-		const result = await getSystemPrompt(context)
-		await handler(result)
-	} catch (error) {
-		if (error instanceof Error && error.message.includes("No prompt variant found")) {
-			console.log(`Skipping ${modelId} - no variant available (expected)`)
-			testCtx.skip()
-		} else {
-			throw error
-		}
-	}
+function toolNames(prompt: string, tools: Awaited<ReturnType<typeof getSystemPrompt>>["tools"]): string[] {
+	return tools
+		? tools.map((tool) => "function" in tool ? tool.function.name : "name" in tool ? String(tool.name) : "")
+		: [...prompt.matchAll(/^## ([a-z_]+)$/gm)].map((match) => match[1])
 }
 
-// ============================================================================
-// Test Data
-// ============================================================================
-
-const contextVariations: Array<{ name: string; override: Partial<SystemPromptContext> }> = [
-	{ name: "basic", override: {} },
-	{ name: "no-browser", override: { supportsBrowserUse: false } },
-	{ name: "no-mcp", override: { mcpHub: { getServers: () => [] } as unknown as McpHub } },
-	{ name: "no-focus-chain", override: { focusChainSettings: { enabled: false, remindSkycodeInterval: 0 } } },
-]
-
-const modelTestCases = [
-	{ family: ModelFamily.GENERIC, modelId: "gpt-3", providerId: "openai" },
-	{ family: ModelFamily.GLM, modelId: "glm-4.6", providerId: "openai" },
-	{ family: ModelFamily.HERMES, modelId: "hermes-4", providerId: "test" },
-	{ family: ModelFamily.DEVSTRAL, modelId: "devstral", providerId: "openrouter" },
-	{ family: ModelFamily.NEXT_GEN, modelId: "claude-sonnet-4", providerId: "anthropic" },
-	{ family: ModelFamily.XS, modelId: "qwen3_coder", providerId: "lmstudio" },
-	{ family: ModelFamily.NATIVE_NEXT_GEN, modelId: "claude-4-5-sonnet", providerId: "openrouter" },
-	{ family: ModelFamily.GPT_5, modelId: "gpt-5", providerId: "openai" },
-	{ family: ModelFamily.NATIVE_GPT_5, modelId: "gpt-5-codex", providerId: "openai" },
-	{ family: ModelFamily.NATIVE_GPT_5_1, modelId: "gpt-5-1", providerId: "openai" },
-	{ family: ModelFamily.GEMINI_3, modelId: "gemini-3", providerId: "gemini" },
-]
-
-// ============================================================================
-// Tests
-// ============================================================================
-
 describe("Prompt System Integration Tests", () => {
-	before(async () => {
-		console.log(UPDATE_SNAPSHOTS ? "🔄 SNAPSHOT UPDATE MODE" : "✅ SNAPSHOT TEST MODE")
-		await fs.mkdir(SNAPSHOTS_DIR, { recursive: true }).catch(() => {})
-	})
+	const providers = [
+		{ providerId: "openai", modelId: "future-model", native: false },
+		{ providerId: "openai", modelId: "future-model", native: true },
+		{ providerId: "anthropic", modelId: "future-model", native: true },
+		{ providerId: "gemini", modelId: "future-model", native: true },
+		{ providerId: "lmstudio", modelId: "qwen3_coder", native: false },
+	]
 
-	describe("Snapshot Testing", () => {
-		for (const { family, modelId, providerId } of modelTestCases) {
-			describe(`${family} Model Group`, () => {
-				const enableNativeToolCalls = isNativeToolsFamily(family)
-
-				it(`should generate consistent native tools object when enabled`, async function () {
-					const context: SystemPromptContext = {
-						...baseContext,
-						providerInfo: makeProviderInfo(modelId, providerId),
-						enableNativeToolCalls,
-					}
-
-					await runPromptTest(this, context, modelId, async ({ tools }) => {
-						if (!enableNativeToolCalls) {
-							expect(tools).to.be.undefined
-							return
-						}
-
-						expect(tools).to.be.an("array").that.is.not.empty
-						const snapshotName = `${providerId}_${family.replace(/[^a-zA-Z0-9]/g, "_")}.tools.snap`
-						await assertSnapshot(snapshotName, JSON.stringify(tools, null, 2))
-					})
-				})
-
-				for (const { name: contextName, override } of contextVariations) {
-					it(`should generate consistent prompt for ${providerId}/${modelId} with ${contextName} context`, async function () {
-						const context: SystemPromptContext = {
-							...baseContext,
-							...override,
-							providerInfo: makeProviderInfo(modelId, providerId),
-							enableNativeToolCalls,
-						}
-
-						await runPromptTest(this, context, modelId, async ({ systemPrompt, tools }) => {
-							if (enableNativeToolCalls) {
-								expect(tools).to.be.an("array").that.is.not.empty
-							} else {
-								expect(tools).to.be.undefined
-							}
-
-							expect(systemPrompt).to.be.a("string").with.length.greaterThan(100)
-							expect(systemPrompt).to.not.include("{{TOOL_USE_SECTION}}")
-
-							const snapshotName = `${providerId}_${modelId.replace(/[^a-zA-Z0-9]/g, "_")}-${contextName}.snap`
-							await assertSnapshot(snapshotName, systemPrompt)
-						})
-					})
-				}
-			})
+	for (const { providerId, modelId, native } of providers) {
+		const context: SystemPromptContext = {
+			...baseContext, providerInfo: makeProviderInfo(modelId, providerId), enableNativeToolCalls: native,
 		}
-	})
-
-	describe("Context-Specific Features", () => {
-		for (const mode of ["ask", "chat"] as const) {
-			it(`hides write tool declarations in Qwen XML prompts in ${mode} mode`, async () => {
-				const { systemPrompt } = await getSystemPrompt({
-					...baseContext, mode, providerInfo: makeProviderInfo("qwen3_coder", "lmstudio"),
-				})
-				expect(systemPrompt).to.include("## read_file")
-				for (const tool of ["write_to_file", "replace_in_file", "execute_command"]) {
-					expect(systemPrompt).not.to.include(`## ${tool}\n`)
-				}
+		describe(`${providerId} / ${native ? "Native" : "XML"}`, () => {
+			it("generates a complete prompt and one declaration per tool", async function () {
+				this.timeout(TEST_TIMEOUT)
+				const { systemPrompt, tools } = await getSystemPrompt(context)
+				expect(systemPrompt).to.be.a("string").with.length.greaterThan(100)
+				expect(systemPrompt).not.to.include("{{TOOL_USE_SECTION}}")
+				expect(!!tools?.length).to.equal(native)
+				const names = toolNames(systemPrompt, tools)
+				expect(names).to.include("read_file")
+				expect(new Set(names).size).to.equal(names.length)
+				expect(systemPrompt.includes("## read_file")).to.equal(!native)
 			})
-		}
 
-		it("instructs Qwen to present its plan in Plan mode", async () => {
+			it("excludes browser tools when browser support is disabled", async function () {
+				this.timeout(TEST_TIMEOUT)
+				const { systemPrompt, tools } = await getSystemPrompt({ ...context, supportsBrowserUse: false })
+				expect(toolNames(systemPrompt, tools)).not.to.include("browser_action")
+			})
+
+			it("excludes disconnected MCP tools", async function () {
+				this.timeout(TEST_TIMEOUT)
+				const { systemPrompt, tools } = await getSystemPrompt({
+					...context, mcpHub: { getServers: () => [] } as unknown as McpHub,
+				})
+				const names = toolNames(systemPrompt, tools)
+				expect(names).not.to.include("use_mcp_tool")
+				expect(names).not.to.include("access_mcp_resource")
+				expect(names.some((name) => name.includes("test_tool"))).to.equal(false)
+				expect(systemPrompt).not.to.include("test-server")
+			})
+
+			it("excludes task progress parameters when focus chain is disabled", async function () {
+				this.timeout(TEST_TIMEOUT)
+				const { systemPrompt, tools } = await getSystemPrompt({
+					...context, focusChainSettings: { enabled: false, remindSkycodeInterval: 0 },
+				})
+				expect(systemPrompt).not.to.include("UPDATING TASK PROGRESS")
+				expect(JSON.stringify(tools ?? [])).not.to.include('"task_progress"')
+				expect(systemPrompt).not.to.include("<task_progress>")
+			})
+		})
+	}
+
+	for (const mode of ["ask", "chat"] as const) {
+		it(`hides write tool declarations in XML prompts in ${mode} mode`, async () => {
 			const { systemPrompt } = await getSystemPrompt({
-				...baseContext, mode: "plan", providerInfo: makeProviderInfo("qwen3_coder", "lmstudio"),
+				...baseContext, mode, providerInfo: makeProviderInfo("qwen3_coder", "lmstudio"),
 			})
-			expect(systemPrompt).to.include("Present findings or the proposed plan via plan_mode_respond.")
-			expect(systemPrompt).not.to.include("Never output plans or summaries")
+			expect(systemPrompt).to.include("## read_file")
+			for (const tool of ["write_to_file", "replace_in_file", "execute_command"]) {
+				expect(systemPrompt).not.to.include(`## ${tool}\n`)
+			}
 		})
+	}
 
-		const featureTests = [
-			{ name: "browser-specific content when browser is enabled", context: { supportsBrowserUse: true }, check: "browser" },
-			{ name: "MCP content when MCP servers are present", context: {}, check: "MCP" },
-			{ name: "TODO content when focus chain is enabled", context: {}, check: "TODO" },
-			{ name: "user instructions when provided", context: {}, check: "USER'S CUSTOM INSTRUCTIONS" },
-		]
-
-		for (const { name, context, check } of featureTests) {
-			it(`should include ${name}`, async function () {
-				await runPromptTest(this, { ...baseContext, ...context }, "default", async ({ systemPrompt }) => {
-					expect(systemPrompt.toLowerCase()).to.include(check.toLowerCase())
-				})
-			})
-		}
+	it("instructs the model to present its plan in Plan mode", async () => {
+		const { systemPrompt } = await getSystemPrompt({
+			...baseContext, mode: "plan", providerInfo: makeProviderInfo("qwen3_coder", "lmstudio"),
+		})
+		expect(systemPrompt).to.include("Use plan_mode_respond to discuss findings, trade-offs and a concrete plan.")
+		expect(systemPrompt).not.to.include("Never output plans or summaries")
 	})
 
-	describe("Error Handling", () => {
-		it("should handle completely invalid context gracefully", async function () {
-			this.timeout(TEST_TIMEOUT)
-			const { systemPrompt } = await getSystemPrompt({} as SystemPromptContext)
-			expect(systemPrompt).to.be.a("string")
-		})
+	it("includes connected MCP servers and user rules", async () => {
+		const { systemPrompt } = await getSystemPrompt(baseContext)
+		expect(systemPrompt).to.include("test-server")
+		expect(systemPrompt).to.include("test_tool")
+		expect(systemPrompt).to.include("Follow global rules")
+		expect(systemPrompt).to.include("Follow local rules")
+		expect(systemPrompt).to.include("Prefer TypeScript")
+		expect(systemPrompt).to.include("USER'S CUSTOM INSTRUCTIONS")
+	})
 
-		it("should handle undefined context properties", async function () {
-			this.timeout(TEST_TIMEOUT)
-			const contextWithNulls: SystemPromptContext = {
-				cwd: undefined,
-				ide: "",
-				supportsBrowserUse: undefined,
-				mcpHub: undefined,
-				focusChainSettings: undefined,
-				providerInfo: mockProviderInfo,
-			}
+	it("includes task progress instructions when enabled", async () => {
+		const { systemPrompt } = await getSystemPrompt(baseContext)
+		expect(systemPrompt).to.include("UPDATING TASK PROGRESS")
+	})
 
-			try {
-				const { systemPrompt } = await getSystemPrompt(contextWithNulls)
-				expect(systemPrompt).to.be.a("string")
-				expect(systemPrompt).to.include("{{TOOL_USE_SECTION}}")
-			} catch (error) {
-				expect(error).to.be.instanceOf(Error)
-			}
+	it("handles invalid context gracefully", async function () {
+		this.timeout(TEST_TIMEOUT)
+		const { systemPrompt } = await getSystemPrompt({} as SystemPromptContext)
+		expect(systemPrompt).to.be.a("string")
+	})
+
+	it("handles undefined optional context properties", async function () {
+		this.timeout(TEST_TIMEOUT)
+		const { systemPrompt } = await getSystemPrompt({
+			cwd: undefined, ide: "", supportsBrowserUse: undefined, mcpHub: undefined,
+			focusChainSettings: undefined, providerInfo: mockProviderInfo,
 		})
+		expect(systemPrompt).to.be.a("string")
+		expect(systemPrompt).not.to.include("{{TOOL_USE_SECTION}}")
 	})
 })

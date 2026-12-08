@@ -3,13 +3,9 @@ import {
 	RefreshedRules,
 	RuleScope,
 	SaveWorkflowDefinitionRequest,
-	SkycodeRulesToggles,
 	SkillInfo,
-	ToggleAgentsRuleRequest,
-	ToggleCursorRuleRequest,
 	ToggleSkycodeRuleRequest,
 	ToggleSkillRequest,
-	ToggleWindsurfRuleRequest,
 	ToggleWorkflowRequest,
 } from "@shared/proto/skycode/file"
 import { NewTaskRequest } from "@shared/proto/skycode/task"
@@ -41,9 +37,6 @@ const SkycodeRulesToggleModal: React.FC<SkycodeRulesToggleModalProps> = ({ onIns
 	const {
 		globalSkycodeRulesToggles = {},
 		localSkycodeRulesToggles = {},
-		localCursorRulesToggles = {},
-		localWindsurfRulesToggles = {},
-		localAgentsRulesToggles = {},
 		localWorkflowToggles = {},
 		globalWorkflowToggles = {},
 		currentTaskItem,
@@ -53,9 +46,6 @@ const SkycodeRulesToggleModal: React.FC<SkycodeRulesToggleModalProps> = ({ onIns
 		skillsEnabled,
 		setGlobalSkycodeRulesToggles,
 		setLocalSkycodeRulesToggles,
-		setLocalCursorRulesToggles,
-		setLocalWindsurfRulesToggles,
-		setLocalAgentsRulesToggles,
 		setLocalWorkflowToggles,
 		setGlobalWorkflowToggles,
 		setGlobalSkillsToggles,
@@ -103,15 +93,6 @@ const SkycodeRulesToggleModal: React.FC<SkycodeRulesToggleModalProps> = ({ onIns
 					if (response.localSkycodeRulesToggles?.toggles) {
 						setLocalSkycodeRulesToggles(response.localSkycodeRulesToggles.toggles)
 					}
-					if (response.localCursorRulesToggles?.toggles) {
-						setLocalCursorRulesToggles(response.localCursorRulesToggles.toggles)
-					}
-					if (response.localWindsurfRulesToggles?.toggles) {
-						setLocalWindsurfRulesToggles(response.localWindsurfRulesToggles.toggles)
-					}
-					if (response.localAgentsRulesToggles?.toggles) {
-						setLocalAgentsRulesToggles(response.localAgentsRulesToggles.toggles)
-					}
 					if (response.localWorkflowToggles?.toggles) {
 						setLocalWorkflowToggles(response.localWorkflowToggles.toggles)
 					}
@@ -128,8 +109,6 @@ const SkycodeRulesToggleModal: React.FC<SkycodeRulesToggleModalProps> = ({ onIns
 		setGlobalSkycodeRulesToggles,
 		setLocalSkycodeRulesToggles,
 		setGlobalWorkflowToggles,
-		setLocalCursorRulesToggles,
-		setLocalWindsurfRulesToggles,
 		setLocalWorkflowToggles,
 	])
 
@@ -222,18 +201,6 @@ const SkycodeRulesToggleModal: React.FC<SkycodeRulesToggleModalProps> = ({ onIns
 		.map(([path, enabled]): [string, boolean] => [path, enabled as boolean])
 		.sort(([a], [b]) => a.localeCompare(b))
 
-	const cursorRules = Object.entries(localCursorRulesToggles || {})
-		.map(([path, enabled]): [string, boolean] => [path, enabled as boolean])
-		.sort(([a], [b]) => a.localeCompare(b))
-
-	const windsurfRules = Object.entries(localWindsurfRulesToggles || {})
-		.map(([path, enabled]): [string, boolean] => [path, enabled as boolean])
-		.sort(([a], [b]) => a.localeCompare(b))
-
-	const agentsRules = Object.entries(localAgentsRulesToggles || {})
-		.map(([path, enabled]): [string, boolean] => [path, enabled as boolean])
-		.sort(([a], [b]) => a.localeCompare(b))
-
 	// [SKYCODE] Сценарии — одним списком: текстовые (.md) и пошаговые (.yaml) вместе, по имени команды
 	const byCommandName = ([a]: [string, boolean], [b]: [string, boolean]) =>
 		scenarioCommandName(a).localeCompare(scenarioCommandName(b))
@@ -266,58 +233,6 @@ const SkycodeRulesToggleModal: React.FC<SkycodeRulesToggleModalProps> = ({ onIns
 			})
 			.catch((error) => {
 				console.error("Error toggling Skycode rule:", error)
-			})
-	}
-
-	const toggleCursorRule = (rulePath: string, enabled: boolean) => {
-		FileServiceClient.toggleCursorRule(
-			ToggleCursorRuleRequest.create({
-				rulePath,
-				enabled,
-			}),
-		)
-			.then((response) => {
-				// Update the local state with the response
-				if (response.toggles) {
-					setLocalCursorRulesToggles(response.toggles)
-				}
-			})
-			.catch((error) => {
-				console.error("Error toggling Cursor rule:", error)
-			})
-	}
-
-	const toggleWindsurfRule = (rulePath: string, enabled: boolean) => {
-		FileServiceClient.toggleWindsurfRule(
-			ToggleWindsurfRuleRequest.create({
-				rulePath,
-				enabled,
-			} as ToggleWindsurfRuleRequest),
-		)
-			.then((response: SkycodeRulesToggles) => {
-				if (response.toggles) {
-					setLocalWindsurfRulesToggles(response.toggles)
-				}
-			})
-			.catch((error) => {
-				console.error("Error toggling Windsurf rule:", error)
-			})
-	}
-
-	const toggleAgentsRule = (rulePath: string, enabled: boolean) => {
-		FileServiceClient.toggleAgentsRule(
-			ToggleAgentsRuleRequest.create({
-				rulePath,
-				enabled,
-			} as ToggleAgentsRuleRequest),
-		)
-			.then((response: SkycodeRulesToggles) => {
-				if (response.toggles) {
-					setLocalAgentsRulesToggles(response.toggles)
-				}
-			})
-			.catch((error) => {
-				console.error("Error toggling Agents rule:", error)
 			})
 	}
 
@@ -596,38 +511,11 @@ const SkycodeRulesToggleModal: React.FC<SkycodeRulesToggleModalProps> = ({ onIns
 										listGap="small"
 										rules={localRules}
 										ruleType={"skycode"}
-										showNewRule={false}
+										showNewRule={true}
 										showNoRules={false}
 										toggleRule={(rulePath, enabled) => toggleRule(false, rulePath, enabled)}
 									/>
 
-									<RulesToggleList
-										isGlobal={false}
-										listGap="small"
-										rules={cursorRules}
-										ruleType={"cursor"}
-										showNewRule={false}
-										showNoRules={false}
-										toggleRule={toggleCursorRule}
-									/>
-									<RulesToggleList
-										isGlobal={false}
-										listGap="small"
-										rules={windsurfRules}
-										ruleType={"windsurf"}
-										showNewRule={false}
-										showNoRules={false}
-										toggleRule={toggleWindsurfRule}
-									/>
-									<RulesToggleList
-										isGlobal={false}
-										listGap="small"
-										rules={agentsRules}
-										ruleType={"agents"}
-										showNewRule={true}
-										showNoRules={false}
-										toggleRule={toggleAgentsRule}
-									/>
 								</div>
 							</>
 						) : currentView === "workflows" ? (
