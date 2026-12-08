@@ -177,10 +177,8 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
                 matchIndices = result.matchIndices;
                 replacements = result.replacements;
             } catch (error) {
-                // Handle diff error similar to original
-                const _errorResponse = formatResponse.toolError(`${(error as Error)?.message}\n\n` + formatResponse.diffError(resolvedPath, originalContent));
-                // Push error response... (simplified for brevity, should match original)
-                throw error;
+                // No edit has occurred: return actionable bounded feedback, not a full file dump.
+                return formatResponse.toolError(`${error instanceof Error ? error.message : String(error)}\n\nSEARCH/REPLACE could not be constructed. Read the relevant current lines, use one short unique SEARCH block with exact whitespace and unmodified markers, then retry. Do not resend the same diff or overwrite the whole file. If available, use replace_text for a small unique replacement.`);
             }
         } else if (content) {
              newContent = content;

@@ -34,5 +34,5 @@ export function isTruncatedToolCall(name: string, params: Record<string, unknown
 export const TRUNCATED_TOOL_NOTE_PREFIX = "[TRUNCATED]"
 
 export function truncatedToolNote(toolNames: string[]): string {
-	return `${TRUNCATED_TOOL_NOTE_PREFIX} Your previous response was cut off (output length limit) in the middle of ${toolNames.join(", ")}, so it was NOT executed and nothing was changed. Split the work into smaller steps: for an existing file use replace_in_file with a few small SEARCH/REPLACE blocks; for a long new file write a shorter first version with write_to_file and extend it with replace_in_file.`
+	return `${TRUNCATED_TOOL_NOTE_PREFIX} Your previous response was cut off (output length limit) in the middle of ${toolNames.join(", ")}, so it was NOT executed and nothing was changed. Split the work into smaller steps. Use only edit tools offered in the current mode: a single short exact replacement with replace_text, or a single small SEARCH/REPLACE block with replace_in_file if available. For a long new file write a shorter first version, then extend it with an available edit tool. Do not switch to a shell command or repeat the truncated call.`
 }

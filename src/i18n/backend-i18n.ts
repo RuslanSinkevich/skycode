@@ -16,6 +16,19 @@ const RUSSIAN_PREFERRED_LANGUAGE_PREFIX = "russian"
 
 // --- English translations ---
 const en: Record<string, string> = {
+	"task.toolError": "Tool {{tool}} failed: {{error}}",
+	"task.unknownTool": "Tool {{tool}} is unavailable.",
+	"task.askRestricted": "Tool {{tool}} is unavailable in Ask mode. This mode is read-only.",
+	"task.chatRestricted": "Tool {{tool}} is unavailable in Chat mode.",
+	"task.lightweightRestricted": "Tool {{tool}} is unavailable in Lightweight mode. Use the available simplified editing tools.",
+	"task.planRestricted": "Tool {{tool}} is unavailable in Plan mode. Editing is available in Act mode.",
+	"task.hookCancelled": "Hook requested task cancellation.",
+	"task.missingParam": "Tool {{tool}} is missing required parameter {{param}}. Trying to recover.",
+	"task.mistakeLimit": "The model repeatedly failed to perform an action. Review the last error, clarify the task, or try Lightweight mode in provider settings.",
+	"task.mistakeLimitYolo": "Automatic task execution stopped after {{count}} consecutive mistakes. Review the last error before retrying.",
+	"task.mistakeNotificationTitle": "Error",
+	"task.mistakeNotification": "Skycode is having trouble. Would you like to continue the task?",
+
 	"diff.accept": "Accept",
 	"diff.reject": "Reject",
 	"voice.preparing": "Preparing voice input... Downloading required components (~170 MB). This only happens on first launch. Please try again in a couple of minutes.",
@@ -96,6 +109,31 @@ const en: Record<string, string> = {
 
 // --- Russian translations ---
 const ru: Record<string, string> = {
+	// allow-any-unicode-next-line
+	"task.toolError": "Ошибка инструмента {{tool}}: {{error}}",
+	// allow-any-unicode-next-line
+	"task.unknownTool": "Инструмент {{tool}} недоступен.",
+	// allow-any-unicode-next-line
+	"task.askRestricted": "Инструмент {{tool}} недоступен в режиме Ask. Этот режим предназначен только для чтения.",
+	// allow-any-unicode-next-line
+	"task.chatRestricted": "Инструмент {{tool}} недоступен в режиме Чат.",
+	// allow-any-unicode-next-line
+	"task.lightweightRestricted": "Инструмент {{tool}} недоступен в облегчённом режиме. Используйте доступные упрощённые инструменты редактирования.",
+	// allow-any-unicode-next-line
+	"task.planRestricted": "Инструмент {{tool}} недоступен в режиме Plan. Редактирование доступно в режиме Act.",
+	// allow-any-unicode-next-line
+	"task.hookCancelled": "Хук запросил остановку задачи.",
+	// allow-any-unicode-next-line
+	"task.missingParam": "В вызове инструмента {{tool}} отсутствует обязательный параметр {{param}}. Попытка восстановления.",
+	// allow-any-unicode-next-line
+	"task.mistakeLimit": "Модель несколько раз не смогла выполнить действие. Проверьте последнюю ошибку, уточните задачу или попробуйте облегчённый режим в настройках провайдера.",
+	// allow-any-unicode-next-line
+	"task.mistakeLimitYolo": "Автоматическое выполнение остановлено после нескольких ошибок подряд ({{count}}). Проверьте последнюю ошибку перед повтором.",
+	// allow-any-unicode-next-line
+	"task.mistakeNotificationTitle": "Ошибка",
+	// allow-any-unicode-next-line
+	"task.mistakeNotification": "Skycode не удаётся продолжить работу. Хотите продолжить задачу?",
+
 	// allow-any-unicode-next-line
 	"diff.accept": "Принять",
 	// allow-any-unicode-next-line
@@ -276,7 +314,7 @@ function interpolate(value: string, params?: Record<string, string | number>): s
 	}
 	let result = value
 	for (const [key, paramValue] of Object.entries(params)) {
-		result = result.replace(new RegExp(`\\{\\{${key}\\}\\}`, "g"), String(paramValue))
+		result = result.replace(new RegExp(`\\{\\{${key}\\}\\}`, "g"), () => String(paramValue))
 	}
 	return result
 }

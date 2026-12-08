@@ -31,7 +31,7 @@ export const formatResponse = {
 
 	noToolsUsed: (usingNativeToolCalls: boolean) =>
 		usingNativeToolCalls
-			? "[ERROR] You did not use a tool in your previous response! Please retry with a tool use."
+			? "[ERROR] No tool call was received. Use one actual native tool call from the supplied tool definitions, not XML or a description of an action. If the task is complete, call attempt_completion with result; if blocked and user input is essential, call ask_followup_question with question. Otherwise call the next needed tool with all required JSON arguments."
 			: `[ERROR] You did not use a tool in your previous response! Please retry with a tool use.
 
 ${toolUseInstructionsReminder}
@@ -48,12 +48,13 @@ Otherwise, if you have not completed the task and do not need additional informa
 
 	// [SKYCODE] The tool name is passed in so the retry can show the exact call to write. Without it
 	// the model just re-sent its previous (identical) answer until it hit the mistake limit.
-	missingToolParameterError: (paramName: string, toolName?: string) =>
-		`Missing value for required parameter '${paramName}'. Please retry with complete response.\n\n` +
-		(toolName
-			? `Write that parameter as a tag named after the parameter, inside the tool tag:\n<${toolName}>\n<${paramName}>the value for ${paramName}</${paramName}>\n</${toolName}>\n\n`
-			: "") +
-		toolUseInstructionsReminder,
+	missingToolParameterError: (paramName: string, toolName?: string, usingNativeToolCalls = false) =>
+		`Missing value for required parameter '${paramName}'. Do not repeat the previous incomplete call.\n\n` +
+		(usingNativeToolCalls
+			? `Use the actual native ${toolName ?? "tool"} call with valid JSON arguments. Include '${paramName}' and ALL other required properties from its supplied schema. Do not emit XML tags or a textual description of the call.`
+			: (toolName
+				? `Use <${toolName}> with ALL required parameters, including <${paramName}>actual value</${paramName}>. Close each parameter and the tool tag. Do not omit the other required parameters.\n\n`
+				: "") + toolUseInstructionsReminder),
 
 	invalidMcpToolArgumentError: (serverName: string, toolName: string) =>
 		`Invalid JSON argument used with ${serverName} for ${toolName}. Please retry with a properly formatted JSON argument.`,
@@ -252,7 +253,7 @@ Otherwise, if you have not completed the task and do not need additional informa
 		`This is likely because the SEARCH block content doesn't match exactly with what's in the file, or if you used multiple SEARCH/REPLACE blocks they may not have been in the order they appear in the file. (Please also ensure that when using the replace_in_file tool, Do NOT add extra characters to the markers (e.g., ------- SEARCH> is INVALID). Do NOT forget to use the closing +++++++ REPLACE marker. Do NOT modify the marker format in any way. Malformed XML will cause complete tool failure and break the entire editing process.)\n\n` +
 		`The file was reverted to its original state:\n\n` +
 		`<file_content path="${relPath.toPosix()}">\n${originalContent}\n</file_content>\n\n` +
-		`Now that you have the latest state of the file, try the operation again with fewer, more precise SEARCH blocks. For large files especially, it may be prudent to try to limit yourself to <5 SEARCH/REPLACE blocks at a time, then wait for the user to respond with the result of the operation before following up with another replace_in_file call to make additional edits.\n(If you run into this error 3 times in a row, you may use the write_to_file tool as a fallback.)`,
+		`Now that you have the latest state of the file, try the operation again with fewer, more precise SEARCH blocks. For large files especially, it may be prudent to try to limit yourself to <5 SEARCH/REPLACE blocks at a time, then wait for the user to respond with the result of the operation before following up with another replace_in_file call to make additional edits.\n(Do not repeat an identical failed patch. Read the relevant lines again and use a smaller exact match. If available, use replace_text for a unique small replacement. Do not rewrite an existing large file or use a shell command to bypass editing restrictions.)`,
 
 	toolAlreadyUsed: (toolName: string) =>
 		`Tool [${toolName}] was not executed because a tool has already been used in this message. Only one tool may be used per message. You must assess the first tool's result before proceeding to use the next tool.`,

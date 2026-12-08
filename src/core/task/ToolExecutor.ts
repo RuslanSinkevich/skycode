@@ -21,6 +21,8 @@ import { formatResponse } from "../prompts/responses"
 import { StateManager } from "../storage/StateManager"
 import { WorkspaceRootManager } from "../workspace"
 import { registerToolCall, repeatNote } from "./toolCallSignature"
+import { ToolRecoveryTracker } from "./toolRecovery"
+import { t } from "@/i18n/backend-i18n"
 import { ToolResponse } from "."
 import { MessageStateHandler } from "./message-state"
 import { TaskState } from "./TaskState"
@@ -71,6 +73,7 @@ export class ToolExecutor {
 	private autoApprover: AutoApprove
 	private coordinator: ToolExecutorCoordinator
 	private diffSystem: DiffSystem | null
+	private readonly toolRecovery = new ToolRecoveryTracker()
 
 	// Auto-approval methods using the AutoApprove class
 	private shouldAutoApproveTool(toolName: SkycodeDefaultTool): boolean | [boolean, boolean] | [boolean, boolean, boolean] {
@@ -163,7 +166,7 @@ export class ToolExecutor {
 
 	// Create a properly typed TaskConfig object for handlers
 	// NOTE: modifying this object in the tool handlers is okay since these are all references to the singular ToolExecutor instance's variables. However, be careful modifying this object assuming it will update the ToolExecutor instance, e.g. config.browserSession = ... will not update the ToolExecutor.browserSession instance variable. Use applyLatestBrowserSettings() instead.
-	private asToolConfig(): TaskConfig {
+	private asToolConfig(block: ToolUse): TaskConfig {
 		const config: TaskConfig = {
 			taskId: this.taskId,
 			ulid: this.ulid,
@@ -205,7 +208,14 @@ export class ToolExecutor {
 				executeCommandTool: this.executeCommandTool,
 				checkBackgroundCommand: this.checkBackgroundCommand,
 				updateFCListFromToolResponse: this.updateFCListFromToolResponse,
-				sayAndCreateMissingParamError: this.sayAndCreateMissingParamError,
+				sayAndCreateMissingParamError: async (toolName, paramName, relPath) => {
+					const original = await this.sayAndCreateMissingParamError(toolName, paramName, relPath)
+					// Native tool calls have a mapped protocol call ID; do not teach those models XML.
+					const nativeId = block.call_id && this.taskState.toolUseIdMap.get(block.call_id)
+					return nativeId && nativeId !== "skycode"
+						? formatResponse.toolError(formatResponse.missingToolParameterError(paramName, toolName, true))
+						: original
+				},
 				removeLastPartialMessageIfExistsWithType: this.removeLastPartialMessageIfExistsWithType,
 				shouldAutoApproveTool: this.shouldAutoApproveTool.bind(this),
 				shouldAutoApproveToolWithPath: this.shouldAutoApproveToolWithPath.bind(this),
@@ -314,7 +324,7 @@ export class ToolExecutor {
 
 		// Try to say the error, but don't fail if task was aborted in the meantime
 		try {
-			await this.say("error", errorString)
+			await this.say("error", t("task.toolError", { tool: block.name, error: error.message }))
 		} catch (sayError) {
 			if (sayError instanceof Error && sayError.message === "Skycode instance aborted") {
 				Logger.log(`[ToolExecutor] handleError: task aborted while reporting error, ignoring`)
@@ -357,6 +367,9 @@ export class ToolExecutor {
 	}
 
 	private pushToolResult = (content: ToolResponse, block: ToolUse) => {
+		if (!block.partial && typeof content === "string") {
+			content = this.toolRecovery.enrich(content, block.name, block.params.path || block.params.absolutePath || "", this.stateManager.getGlobalSettingsKey("lightweightMode"))
+		}
 		// [SKYCODE] Этап 2 подрезки: крупный результат получает метку [ctx:rN], по ней модель может его освободить
 		if (typeof content === "string" && this.stateManager.getGlobalSettingsKey("contextTrim") === "auto") {
 			if (this.taskState.nextCtxLabel === undefined) {
@@ -473,10 +486,15 @@ export class ToolExecutor {
 		// The toolUseIdMap is updated at the point of transformation in index.ts
 
 		if (!this.coordinator.has(block.name)) {
-			return false // Tool not handled by coordinator
+			if (block.partial || this.taskState.abort) return true
+			this.taskState.consecutiveMistakeCount++
+			const error = `Unknown or unavailable tool: ${block.name}. Choose a tool from the current tool definitions.`
+			this.pushToolResult(formatResponse.toolError(error), block)
+			await this.say("error", t("task.unknownTool", { tool: block.name }))
+			return true
 		}
 
-		const config = this.asToolConfig()
+		const config = this.asToolConfig(block)
 
 		try {
 			// Check if user rejected a previous tool
@@ -504,11 +522,12 @@ export class ToolExecutor {
 				block.name &&
 				ToolExecutor.ASK_MODE_RESTRICTED_TOOLS.includes(block.name)
 			) {
-			this.taskState.consecutiveMistakeCount++
-			// allow-any-unicode-next-line
-			const errorMessage = `Инструмент '${block.name}' недоступен в режиме Ask. Этот режим предназначен только для чтения. Переключитесь в режим Act для выполнения действий.`
+				if (block.partial) return true
+				this.taskState.consecutiveMistakeCount++
+				// allow-any-unicode-next-line
+				const errorMessage = `Tool is not available in ASK MODE. This mode is read-only. Use only tools permitted in the current mode.`
 				await this.removeLastPartialMessageIfExistsWithType("say", "error")
-				await this.say("error", errorMessage)
+				await this.say("error", t("task.askRestricted", { tool: block.name }))
 				if (!block.partial) {
 					this.pushToolResult(formatResponse.toolError(errorMessage), block)
 				}
@@ -521,11 +540,12 @@ export class ToolExecutor {
 				block.name &&
 				ToolExecutor.CHAT_MODE_RESTRICTED_TOOLS.includes(block.name)
 			) {
-			this.taskState.consecutiveMistakeCount++
-			// allow-any-unicode-next-line
-			const errorMessage = `Инструмент '${block.name}' недоступен в режиме Чат. Этот режим предназначен для общения. Переключитесь в режим Act для выполнения действий.`
+				if (block.partial) return true
+				this.taskState.consecutiveMistakeCount++
+				// allow-any-unicode-next-line
+				const errorMessage = `Tool is not available in CHAT MODE. This mode is read-only. Use only tools permitted in the current mode.`
 				await this.removeLastPartialMessageIfExistsWithType("say", "error")
-				await this.say("error", errorMessage)
+				await this.say("error", t("task.chatRestricted", { tool: block.name }))
 				if (!block.partial) {
 					this.pushToolResult(formatResponse.toolError(errorMessage), block)
 				}
@@ -538,10 +558,11 @@ export class ToolExecutor {
 				block.name &&
 				ToolExecutor.LIGHTWEIGHT_MODE_RESTRICTED_TOOLS.includes(block.name)
 			) {
+				if (block.partial) return true
 				this.taskState.consecutiveMistakeCount++
-				const errorMessage = `Tool '${block.name}' is not available in lightweight mode. Use delete_block, replace_text for edits, and write_to_file for new files.`
+				const errorMessage = `Tool '${block.name}' is not available in lightweight mode. Use replace_text with path, query, replace; delete_block with path, query; or write_to_file only for a new file. Use the current tool definitions, not the blocked tool.`
 				await this.removeLastPartialMessageIfExistsWithType("say", "error")
-				await this.say("error", errorMessage)
+				await this.say("error", t("task.lightweightRestricted", { tool: block.name }))
 				if (!block.partial) {
 					this.pushToolResult(formatResponse.toolError(errorMessage), block)
 				}
@@ -555,9 +576,10 @@ export class ToolExecutor {
 				block.name &&
 				this.isPlanModeToolRestricted(block.name)
 			) {
+				if (block.partial) return true
 				const errorMessage = `Tool '${block.name}' is not available in PLAN MODE. This tool is restricted to ACT MODE for file modifications. Only use tools available for PLAN MODE when in that mode.`
 				await this.removeLastPartialMessageIfExistsWithType("say", "error")
-				await this.say("error", errorMessage)
+				await this.say("error", t("task.planRestricted", { tool: block.name }))
 				// Only push the final error message when the streaming is done.
 				if (!block.partial) {
 					this.pushToolResult(formatResponse.toolError(errorMessage), block)
@@ -778,7 +800,7 @@ export class ToolExecutor {
 
 		// Handle cancellation request
 		if (postToolResult.cancel === true) {
-			const errorMessage = postToolResult.errorMessage || "Hook requested task cancellation"
+			const errorMessage = postToolResult.errorMessage || t("task.hookCancelled")
 			await this.say("error", errorMessage)
 			return true
 		}

@@ -43,5 +43,6 @@ describe("isTruncatedToolCall", () => {
 		const note = truncatedToolNote(["write_to_file"])
 		note.startsWith(TRUNCATED_TOOL_NOTE_PREFIX).should.be.true()
 		note.should.containEql("write_to_file")
+		note.should.containEql("Do not switch to a shell command")
 	})
 })
