@@ -24,6 +24,18 @@ function boundedResult(text: string): Pick<AgentSnapshot, "result" | "resultTrun
 	return { result: buffer.subarray(0, end).toString("utf8"), resultTruncated: true }
 }
 
+/** Distinguish a conversational reply from an explicit attempt_completion receipt. */
+export function completionReceiptKind(messages: ReadonlyArray<AgentMessage>): "explicit" | "plain" | undefined {
+	let explicit = false
+	for (const message of messages) {
+		if (message.partial) continue
+		if (message.type === "say" && (message.say === "api_req_started" || message.say === "user_feedback")) explicit = false
+		if (message.type === "say" && message.say === "completion_result" && message.text?.trim()) explicit = true
+		if (message.type === "ask" && message.ask === "completion_result") return explicit ? "explicit" : "plain"
+	}
+	return undefined
+}
+
 /** Export only the first completed result, never raw messages, tool logs or unrelated tabs. */
 export function deriveExternalAgentStatus(input: AgentStatusInput): AgentSnapshot {
 	if (!input.owned || input.aborted) return { status: "stopped" }

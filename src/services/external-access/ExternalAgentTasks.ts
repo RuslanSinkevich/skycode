@@ -15,6 +15,8 @@ export interface AgentSnapshot {
 	result?: string
 	resultTruncated?: boolean
 	error?: string
+	/** Internal request to stop a failed owned task; not exported in the job DTO. */
+	cleanupRequired?: boolean
 	progress?: { kind: string; timestamp: number }
 	contextUsage?: AgentContextUsage
 }
@@ -287,7 +289,10 @@ export class ExternalAgentTasks {
 					job.resultTruncated = snapshot.resultTruncated
 					return
 				}
-				if (snapshot.status === "stopped" || snapshot.status === "failed") return
+				if (snapshot.status === "stopped" || snapshot.status === "failed") {
+					unexpectedFailure = snapshot.cleanupRequired === true
+					return
+				}
 				await delay(this.pollMs, undefined, { signal })
 			}
 		} catch {

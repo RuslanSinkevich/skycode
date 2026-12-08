@@ -17,6 +17,7 @@ import { Logger } from "@/shared/services/Logger"
 // storage
 import { DiffStore } from './storage/DiffStore';
 import { FileSnapshotStorage } from './storage/FileSnapshotStorage';
+import { readCommittedContent } from './gitCommittedContent';
 import type { Hunk } from './storage/types';
 
 // engine
@@ -69,6 +70,8 @@ export class DiffSystem implements DiffDisposable {
   private gitReconcileQueue: Promise<void> = Promise.resolve();
   /** True while pending hunks are being reconciled with a HEAD change */
   private gitReconcileInFlight = false;
+  private committedCheckInFlight = false;
+  private committedCheckCursor = 0;
 
   /**
    * Loop detection: tracks consecutive overlap-reject cycles per file.
@@ -1494,9 +1497,7 @@ export class DiffSystem implements DiffDisposable {
     }
 
     if (currentContent !== null && FileSnapshotStorage.contentHash(currentContent) === expectedHash) {
-      Logger.log(`[DiffSystem] Auto-accepting pending hunks: ${path.basename(fsPath)} is in git as written`);
-      await this.acceptAllForFile(fsPath);
-      return 'accepted';
+      return await this.acceptIfCommitted(fsPath) ? 'accepted' : 'skipped';
     }
 
     Logger.log(`[DiffSystem] Closing pending hunks: ${path.basename(fsPath)} was rewritten by git`);
@@ -1718,13 +1719,56 @@ export class DiffSystem implements DiffDisposable {
   /**
    * Level 3 — periodic poll: iterate active diff files, check hash.
    */
+  /** Only committed content matching the last write and current editor/disk may release ownership. */
+  private async acceptIfCommitted(fsPath: string): Promise<boolean> {
+    if (!this.initialized || this.editGuard.isSystemEdit()) return false;
+    const key = fsPath.toLowerCase();
+    const expectedHash = this.lastWrittenHash.get(key);
+    const pending = () => JSON.stringify(this.store.getPendingHunksByFile(fsPath));
+    const before = pending();
+    if (!expectedHash || before === '[]') return false;
+    const committed = await readCommittedContent(fsPath);
+    if (committed === undefined || FileSnapshotStorage.contentHash(committed) !== expectedHash) return false;
+    try {
+      const { readFile } = await import('node:fs/promises');
+      const disk = await readFile(fsPath, 'utf-8');
+      const editor = await this.hunkApplier.readFile(fsPath);
+      if (FileSnapshotStorage.contentHash(disk) !== expectedHash ||
+          FileSnapshotStorage.contentHash(editor) !== expectedHash ||
+          !this.initialized || this.editGuard.isSystemEdit() ||
+          this.lastWrittenHash.get(key) !== expectedHash || pending() !== before) return false;
+      // No await between validation and resolution; no file write or rollback.
+      this.hunkReverter.markResolvedWithoutEdit(fsPath, 'accepted');
+      this.host.clearForFile(fsPath);
+      this.checkSnapshotCleanup(fsPath);
+      this.updatePendingContext();
+      await this.closeBaselineDiffTabs(fsPath);
+      return true;
+    } catch { return false; }
+  }
+
+  /** A bounded rotating scan also works after restart or without vscode.git. */
+  private async pollCommittedFiles(files: string[]): Promise<void> {
+    if (this.committedCheckInFlight || this.gitReconcileInFlight || !this.initialized) return;
+    this.committedCheckInFlight = true;
+    const accepted: string[] = [];
+    try {
+      for (let i = 0; i < Math.min(4, files.length); i++) {
+        if (!this.initialized || this.gitReconcileInFlight) break;
+        const file = files[this.committedCheckCursor++ % files.length];
+        if (await this.acceptIfCommitted(file)) accepted.push(file);
+      }
+      if (accepted.length) this.host.showInformation(t('diff.gitAutoAccepted', { files: DiffSystem.formatFileList(accepted) }));
+    } finally { this.committedCheckInFlight = false; }
+  }
+
   private pollActiveFiles(): void {
     const files = this.store.getFilesWithPendingChanges();
     if (files.length === 0) { return; }
-
     for (const fsPath of files) {
       this.checkFileStale(fsPath, 'poll').catch(() => {});
     }
+    void this.pollCommittedFiles(files).catch(e => Logger.warn('[DiffSystem] Commit check failed', e));
   }
 
   private stopExternalChangeDetection(): void {

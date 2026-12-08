@@ -4,7 +4,7 @@ import type { Controller } from "../../core/controller"
 import type { Task } from "../../core/task"
 import { diagnosticMessages, lastReportedContextUsage } from "../../engine/EngineDiagnostics"
 import { Logger } from "../../shared/services/Logger"
-import { deriveExternalAgentStatus } from "./agentStatus"
+import { completionReceiptKind, deriveExternalAgentStatus } from "./agentStatus"
 import type { AgentApproval, ExternalAgentHandle, ExternalAgentLauncher } from "./ExternalAgentTasks"
 
 /**
@@ -66,8 +66,9 @@ export function createVscodeExternalAgent(
 			})
 			const ownedTask = task
 			if (!ownedTask) throw new Error("External task was not created")
-			const makeHandle = (afterTs?: number): ExternalAgentHandle => {
+			const makeHandle = (afterTs?: number, jobSignal = signal): ExternalAgentHandle => {
 				let receipt: number | undefined
+				let recoveryUsed = false
 				const owned = () => controller.sessionManager.get(sessionId)?.task === ownedTask
 				const pending = () => {
 					if (!workspaceMatches() || !owned() || settled || ownedTask.taskState.abort || ownedTask.taskState.abandoned ||
@@ -112,6 +113,26 @@ export function createVscodeExternalAgent(
 						})
 						const last = messages.at(-1)
 						if (state.status === "completed" && last?.type === "ask" && last.ask === "completion_result" && !last.partial) {
+							if (completionReceiptKind(messages) === "plain") {
+								// An external job must explicitly finish. Keep ordinary human chat unchanged.
+								if (jobSignal.aborted || !workspaceMatches() || !owned() || settled ||
+									ownedTask.taskState.abort || ownedTask.taskState.abandoned ||
+									controller.stateManager.getGlobalSettingsKey("mode") !== expectedMode) {
+									return { status: "stopped" }
+								}
+								const gateId = ownedTask.approvalGate.pendingId(last.ts, "completion_result")
+								if (!gateId) return { status: "running" }
+								if (recoveryUsed) return { status: "failed", error: "Agent returned text without explicit completion after one recovery attempt", cleanupRequired: true }
+								const resumed = ownedTask.approvalGate.resolvePending(last.ts, "completion_result", gateId, {
+									response: "messageResponse",
+									text: "[RECOVERY] Your last reply did not explicitly finish the assigned task. Continue the original task using the necessary permitted tools, or call attempt_completion with your verified result or a clear blocker. Do not merely announce an action. Do not bypass permissions.",
+								})
+								if (resumed) {
+									recoveryUsed = true
+									afterTs = last.ts
+								}
+								return { status: "running" }
+							}
 							receipt = last.ts
 						}
 						let contextUsage: ReturnType<typeof lastReportedContextUsage>
@@ -150,7 +171,7 @@ export function createVscodeExternalAgent(
 						const previousTs = receipt!
 						const gateId = ownedTask.approvalGate.pendingId(previousTs, "completion_result")
 						if (!gateId || !ownedTask.approvalGate.resolvePending(previousTs, "completion_result", gateId, { response: "messageResponse", text: nextPrompt })) return undefined
-						return makeHandle(previousTs)
+						return makeHandle(previousTs, nextSignal)
 					},
 					cancel: () => controller.stopExternalTask(sessionId, ownedTask),
 					isOwned: owned,
