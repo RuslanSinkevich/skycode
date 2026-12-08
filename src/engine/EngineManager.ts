@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto"
 import { setTimeout as delay } from "node:timers/promises"
 import os from "node:os"
 import path from "node:path"
+import type { ApiLoadSnapshot } from "@/core/session/ApiSlotLimiter"
 import { readEngineJournal } from "./EngineJournal"
 import { discoverEnginePairing, readLocalRecord, workspaceIdentity, type EnginePairing } from "./EnginePairing"
 
@@ -84,7 +85,7 @@ async function control(pairing: EnginePairing, method: "GET" | "POST") {
 }
 
 export type ManagedStatus = { running: false; granted: boolean; receiptPresent: boolean } |
-	{ running: true; granted: boolean; managed: boolean; busy: boolean; busyReasons?: string[]; instanceId: string; host: "standalone" | "embedded" }
+	{ running: true; granted: boolean; managed: boolean; busy: boolean; busyReasons?: string[]; llmLoad?: ApiLoadSnapshot; instanceId: string; host: "standalone" | "embedded" }
 
 /** [SKYCODE] Фиксированный allowlist кодов занятости Engine (см. EngineWebSocketServer/Controller). */
 const BUSY_REASON_CODES: readonly string[] = [
@@ -106,6 +107,29 @@ function parseBusyReasons(value: unknown, busy: boolean): string[] | undefined {
 	return reasons
 }
 
+/** Accept only bounded non-sensitive scheduler metrics; old Engines omit them. */
+function parseLlmLoad(value: unknown): ApiLoadSnapshot | undefined {
+	if (value === undefined) return undefined
+	if (!value || typeof value !== "object") throw new Error("Invalid Engine LLM load")
+	const v = value as Record<string, unknown>
+	const number = (key: string, minimum = 0) => {
+		const n = v[key]
+		if (typeof n !== "number" || !Number.isSafeInteger(n) || n < minimum) throw new Error("Invalid Engine LLM load")
+		return n
+	}
+	const activeRequests = number("activeRequests")
+	const queuedRequests = number("queuedRequests")
+	const activeEstimatedTokens = number("activeEstimatedTokens")
+	const queuedEstimatedTokens = number("queuedEstimatedTokens")
+	const tokenBudget = number("tokenBudget", 1)
+	const currentLimit = number("currentLimit", 1)
+	const maxLimit = number("maxLimit", 1)
+	if (maxLimit > 3 || currentLimit > maxLimit || activeRequests > maxLimit || typeof v.adaptive !== "boolean") {
+		throw new Error("Invalid Engine LLM load")
+	}
+	return { activeRequests, queuedRequests, activeEstimatedTokens, queuedEstimatedTokens, tokenBudget, currentLimit, maxLimit, adaptive: v.adaptive }
+}
+
 export async function managedEngineStatus(input: string): Promise<ManagedStatus> {
 	const identity = await workspaceIdentity(input)
 	const granted = await isManagedWorkspace(identity.workspace)
@@ -117,15 +141,16 @@ export async function managedEngineStatus(input: string): Promise<ManagedStatus>
 		if (error instanceof Error && error.message === "Engine control endpoint unavailable") return { running: false, granted, receiptPresent: true }
 		throw error
 	}
-	const info = await response.json() as { workspace?: string; instanceId?: string; host?: string; managed?: boolean; busy?: boolean; busyReasons?: unknown }
+	const info = await response.json() as { workspace?: string; instanceId?: string; host?: string; managed?: boolean; busy?: boolean; busyReasons?: unknown; llmLoad?: unknown }
 	if (!info || typeof info.workspace !== "string" || (await workspaceIdentity(info.workspace)).id !== identity.id ||
 		info.instanceId !== pairing.instanceId || info.host !== pairing.host || typeof info.managed !== "boolean" || typeof info.busy !== "boolean") {
 		throw new Error("Engine control identity mismatch")
 	}
 	const busyReasons = parseBusyReasons(info.busyReasons, info.busy)
+	const llmLoad = parseLlmLoad(info.llmLoad)
 	return {
 		running: true, granted, managed: info.managed, busy: info.busy,
-		...(busyReasons ? { busyReasons } : {}), instanceId: pairing.instanceId, host: pairing.host,
+		...(busyReasons ? { busyReasons } : {}), ...(llmLoad ? { llmLoad } : {}), instanceId: pairing.instanceId, host: pairing.host,
 	}
 }
 

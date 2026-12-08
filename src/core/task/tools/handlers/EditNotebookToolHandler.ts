@@ -168,6 +168,7 @@ export class EditNotebookToolHandler implements IFullyManagedTool {
 				: { absolutePath: pathResult.absolutePath, resolvedPath: pathResult.resolvedPath }
 
 		try {
+			config.services.diffSystem?.assertFileEditableByTask(absolutePath, config.taskId)
 			const fileExists = await fileExistsAtPath(absolutePath)
 			let notebook: NotebookJSON
 

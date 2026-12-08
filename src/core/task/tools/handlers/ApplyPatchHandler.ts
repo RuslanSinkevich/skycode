@@ -109,6 +109,15 @@ export class ApplyPatchHandler implements IFullyManagedTool {
 			// Convert to commit
 			const commit = await this.patchToCommit(patch, currentFiles)
 
+			// Check all source and move destination paths before making any change.
+			for (const [source, change] of Object.entries(commit.changes)) {
+				for (const target of [source, change.movePath]) {
+					if (!target) continue
+					const resolved = resolveWorkspacePath(config, target, "ApplyPatchHandler.execute")
+					this.diffSystem?.assertFileEditableByTask(typeof resolved === "string" ? resolved : resolved.absolutePath, config.taskId)
+				}
+			}
+
 			this.config = config
 
 			// Run PreToolUse hook before applying changes

@@ -72,6 +72,7 @@ const MAX_EVENTS = 64
 const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000
 const DEFAULT_POLL_MS = 250
 type ActiveJob = {
+	priorSessionId?: string
 	job: ExternalAgentJob
 	controller: AbortController
 	handle?: ExternalAgentHandle
@@ -81,8 +82,8 @@ type ActiveJob = {
 
 export class ExternalAgentTasks {
 	private readonly jobs = new Map<string, ExternalAgentJob>()
-	private active?: ActiveJob
-	private quarantine?: ExternalAgentHandle
+	private readonly active = new Map<string, ActiveJob>()
+	private readonly quarantine = new Map<string, ExternalAgentHandle>()
 	private readonly sessions = new Map<string, SessionReceipt>()
 	private readonly events = new Map<string, AgentEvent[]>()
 	private readonly diagnosticMessages = new Map<string, AgentDiagnosticMessage[]>()
@@ -98,19 +99,43 @@ export class ExternalAgentTasks {
 		private readonly requiresApproval = true,
 		private readonly cleanupTimeoutMs = 5000,
 		private readonly captureDiagnostics = false,
-	) {}
+		private readonly maxActiveJobs = 1,
+	) {
+		if (!Number.isInteger(maxActiveJobs) || maxActiveJobs < 1 || maxActiveJobs > 3 || (requiresApproval && maxActiveJobs !== 1)) {
+			throw new RangeError("External agent limit must be 1..3; local launch approval requires 1")
+		}
+	}
+
+	private pruneQuarantine(): void {
+		for (const [id, handle] of this.quarantine) {
+			try {
+				const state = handle.snapshot().status
+				if (state === "completed" || state === "stopped" || state === "failed") this.quarantine.delete(id)
+			} catch { /* Failed observation is not proof of termination. */ }
+		}
+	}
 
 	get busy(): boolean {
-		if (this.active || this.closing) return true
-		if (this.quarantine) {
-			try {
-				const state = this.quarantine.snapshot().status
-				if (state === "completed" || state === "stopped" || state === "failed") this.quarantine = undefined
-			} catch {
-				// Failed observation is not proof of termination.
-			}
+		this.pruneQuarantine()
+		return this.active.size > 0 || this.closing || this.quarantine.size > 0
+	}
+
+	private get canSubmit(): boolean {
+		this.pruneQuarantine()
+		return !this.closed && !this.closing && this.quarantine.size === 0 && this.active.size < this.maxActiveJobs
+	}
+
+	private isReserved(sessionId: string): boolean {
+		return Array.from(this.active.values()).some(active => active.priorSessionId === sessionId || active.handle?.sessionId === sessionId)
+	}
+
+	private get reservedSessionCount(): number {
+		let count = this.sessions.size
+		for (const active of this.active.values()) {
+			const id = active.handle?.sessionId ?? active.priorSessionId
+			if (!id || !this.sessions.has(id)) count++
 		}
-		return this.quarantine !== undefined
+		return count
 	}
 
 	listSessions() {
@@ -119,7 +144,7 @@ export class ExternalAgentTasks {
 			sessionId,
 			taskId: receipt.handle.taskId,
 			lastJobId: receipt.jobId,
-			continuable: !this.closed && !this.busy && this.canContinue(receipt.handle),
+			continuable: this.canSubmit && !this.isReserved(sessionId) && this.canContinue(receipt.handle),
 			closable: !this.closed && !this.busy && this.isCloseable(receipt.handle),
 		}))
 	}
@@ -170,26 +195,26 @@ export class ExternalAgentTasks {
 	}
 
 	submit(prompt: string, sessionId?: string): ExternalAgentJob {
-		if (this.closed || this.busy) throw new Error("Agent unavailable or busy")
+		if (!this.canSubmit) throw new Error("Agent unavailable or busy")
 		this.pruneClosedSessions()
 		const prior = sessionId === undefined ? undefined : this.sessions.get(sessionId)
-		if (sessionId !== undefined && (!prior || !this.canContinue(prior.handle))) throw new Error("Session is not continuable")
+		if (sessionId !== undefined && (!prior || this.isReserved(sessionId) || !this.canContinue(prior.handle))) throw new Error("Session is not continuable")
 		// [SKYCODE] Живые завершённые сессии не вытесняем: вместо этого просим закрыть.
-		if (sessionId === undefined && this.sessions.size >= MAX_HISTORY) throw new Error("Close completed sessions before starting a new task")
+		if (sessionId === undefined && this.reservedSessionCount >= MAX_HISTORY) throw new Error("Close completed sessions before starting a new task")
 		while (this.jobs.size >= MAX_HISTORY) {
-			const oldest = this.jobs.keys().next()
-			if (oldest.done) break
-			this.jobs.delete(oldest.value)
-			this.events.delete(oldest.value)
-			this.lastProgress.delete(oldest.value)
-			this.diagnosticMessages.delete(oldest.value)
+			const oldest = Array.from(this.jobs.keys()).find(id => !this.active.has(id))
+			if (oldest === undefined) throw new Error("Agent job history is full")
+			this.jobs.delete(oldest)
+			this.events.delete(oldest)
+			this.lastProgress.delete(oldest)
+			this.diagnosticMessages.delete(oldest)
 		}
 		const job: ExternalAgentJob = { id: randomUUID(), status: this.requiresApproval ? "awaiting_launch_approval" : "queued", createdAt: Date.now() }
-		const active: ActiveJob = { job, controller: new AbortController() }
+		const active: ActiveJob = { job, priorSessionId: sessionId, controller: new AbortController() }
 		this.jobs.set(job.id, job)
 		this.events.set(job.id, [])
 		this.record(job)
-		this.active = active
+		this.active.set(job.id, active)
 		active.timer = setTimeout(() => this.requestStop(active, "timed_out"), this.timeoutMs)
 		void this.execute(active, prompt, prior?.handle)
 		return { ...job }
@@ -197,14 +222,14 @@ export class ExternalAgentTasks {
 
 	get(id: string): ExternalAgentJob | undefined {
 		const job = this.jobs.get(id)
-		const active = this.active
-		const approval = !this.closed && active?.job.id === id && !active.controller.signal.aborted ? active.handle?.getApproval?.() : undefined
+		const active = this.active.get(id)
+		const approval = !this.closed && active && !active.controller.signal.aborted ? active.handle?.getApproval?.() : undefined
 		return job && { ...job, approval, contextUsage: job.contextUsage && { ...job.contextUsage } }
 	}
 
 	decideApproval(jobId: string, approvalId: string, decision: "approve" | "reject"): boolean {
-		const active = this.active
-		if (this.closed || active?.job.id !== jobId || active.controller.signal.aborted) return false
+		const active = this.active.get(jobId)
+		if (this.closed || !active || active.controller.signal.aborted) return false
 		if (!active.handle?.decideApproval?.(approvalId, decision)) return false
 		active.job.status = "running"
 		active.job.awaiting = undefined
@@ -213,13 +238,13 @@ export class ExternalAgentTasks {
 	}
 
 	cancel(id: string): ExternalAgentJob | undefined {
-		const active = this.active
-		if (active?.job.id === id) this.requestStop(active, "cancelled")
+		const active = this.active.get(id)
+		if (active) this.requestStop(active, "cancelled")
 		return this.get(id)
 	}
 
 	private requestStop(active: ActiveJob, reason: "cancelled" | "timed_out"): void {
-		if (this.active !== active || active.controller.signal.aborted || active.job.finishedAt !== undefined) return
+		if (this.active.get(active.job.id) !== active || active.controller.signal.aborted || active.job.finishedAt !== undefined) return
 		active.stopReason = reason
 		active.job.status = "cancelling"
 		active.job.awaiting = undefined
@@ -294,7 +319,7 @@ export class ExternalAgentTasks {
 					job.finishedAt = Date.now()
 					// Fail closed without an infinite polling loop. A later busy check
 					// releases the quarantined handle only after a terminal observation.
-					this.quarantine = handle
+					if (handle) this.quarantine.set(job.id, handle)
 				} else if (signal.aborted) {
 					job.status = active.stopReason ?? "cancelled"
 					job.error = undefined
@@ -303,7 +328,7 @@ export class ExternalAgentTasks {
 			job.awaiting = undefined
 			job.finishedAt ??= Date.now()
 			this.record(job)
-			if (this.active === active) this.active = undefined
+			this.active.delete(job.id)
 		}
 	}
 
@@ -354,7 +379,7 @@ export class ExternalAgentTasks {
 
 	dispose(): void {
 		this.closed = true
-		if (this.active) this.requestStop(this.active, "cancelled")
+		for (const active of this.active.values()) this.requestStop(active, "cancelled")
 		this.jobs.clear()
 		this.sessions.clear()
 		this.events.clear()

@@ -62,7 +62,12 @@ export async function startEngineServer(options: EngineServerOptions) {
 	const ui = options.uiDirectory ? await realpath(options.uiDirectory) : undefined
 	const instanceId = randomBytes(16).toString("hex")
 	const agentToken = options.agentLauncher ? randomBytes(32).toString("hex") : undefined
-	const agents = options.agentLauncher ? new ExternalAgentTasks(options.agentLauncher, undefined, undefined, !options.agentTrustedSession, undefined, true) : undefined
+	// Opt-in for a trusted standalone Engine only; no parallel interactive launch prompts.
+	const configuredLimit = process.env.SKYCODE_MAX_EXTERNAL_AGENTS
+	const maxExternalAgents = options.agentTrustedSession && options.agentDiscovery?.host === "standalone"
+		? configuredLimit === "2" ? 2 : configuredLimit === "3" ? 3 : 1
+		: 1
+	const agents = options.agentLauncher ? new ExternalAgentTasks(options.agentLauncher, undefined, undefined, !options.agentTrustedSession, undefined, true, maxExternalAgents) : undefined
 	let diagnostics: ReturnType<typeof captureEngineDiagnostics> | undefined
 	const clients = new Map<Socket, { close(): void }>()
 	const ownerClients = new Set<Socket>()
@@ -103,7 +108,7 @@ export async function startEngineServer(options: EngineServerOptions) {
 				// busy и busyReasons — из одного snapshot, чтобы они не разъезжались.
 				const reasons = busyReasons()
 				return respond(response, 200, JSON.stringify({
-					...options.agentDiscovery, instanceId, managed: !!options.managedShutdown, busy: reasons.length > 0, busyReasons: reasons,
+					...options.agentDiscovery, instanceId, managed: !!options.managedShutdown, busy: reasons.length > 0, busyReasons: reasons, llmLoad: options.controller.apiSlotLimiter.snapshot(),
 				}), "application/json")
 			}
 			if (request.url !== "/control/stop" || request.method !== "POST") return respond(response, 405, "Method not allowed")
@@ -162,7 +167,7 @@ export async function startEngineServer(options: EngineServerOptions) {
 			}
 			const connection = isAgent && agents ? {
 				async receive(input: unknown) { send(await dispatchAgentRequest(agents, input, options.agentDiscovery ? {
-					workspace: options.agentDiscovery.workspace, host: options.agentDiscovery.host, instanceId, diagnostics: true, ...(options.agentTrustedSession ? { trustedSession: true } : {}),
+					workspace: options.agentDiscovery.workspace, host: options.agentDiscovery.host, instanceId, diagnostics: true, llmLoad: options.controller.apiSlotLimiter.snapshot(), ...(options.agentTrustedSession ? { trustedSession: true } : {}),
 				} : undefined, diagnostics?.get)) },
 				close() {},
 			} : new EngineRpcConnection(options.controller, send)

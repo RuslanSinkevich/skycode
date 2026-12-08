@@ -155,6 +155,7 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
             ? { absolutePath: pathResult, resolvedPath: rawRelPath }
             : { absolutePath: pathResult.absolutePath, resolvedPath: pathResult.resolvedPath };
 
+        getDiffSystem().assertFileEditableByTask(absolutePath, config.taskId);
         const fileExists = await fileExistsAtPath(absolutePath);
         let originalContent = "";
         if (fileExists) {
@@ -227,7 +228,7 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
 
                 Logger.log(`[WriteToFile] Updating pending creation hunk ${creationHunk.id}: total=${allLines.length} added=${addedCount} startLine=${creationHunk.currentStartLine}`);
 
-                await diffSystem.writeFileContent(absolutePath, newContent);
+                await diffSystem.writeFileContent(absolutePath, newContent, config.taskId);
 
                 diffSystem.getStore().updateHunk(creationHunk.id, {
                     currentStartLine: creationHunk.currentStartLine,
@@ -418,7 +419,7 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
         // 0. Pre-reject existing pending hunks to avoid position corruption.
         // When applying multiple diff blocks, overlap-rejecting old hunks mid-loop
         // shifts line numbers without updating cumulativeOffset, corrupting the file.
-        const restoredContent = await diffSystem.preRejectForNewEdit(absolutePath);
+        const restoredContent = await diffSystem.preRejectForNewEdit(absolutePath, taskId);
         if (restoredContent !== undefined) {
             originalContent = restoredContent;
         }

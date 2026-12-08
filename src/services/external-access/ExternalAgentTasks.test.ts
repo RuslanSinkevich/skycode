@@ -274,4 +274,99 @@ describe("ExternalAgentTasks", () => {
 		} finally { tasks.dispose() }
 	})
 
+	it("runs independent jobs concurrently and cancels only the selected job", async () => {
+		const states = new Map<string, AgentSnapshot>()
+		const cancelled: string[] = []
+		const tasks = new ExternalAgentTasks(async prompt => ({
+			sessionId: prompt, taskId: prompt,
+			snapshot: () => states.get(prompt) ?? { status: "running" },
+			cancel: async () => { cancelled.push(prompt) },
+		}), 1000, 5, false, 50, true, 2)
+		try {
+			const a = tasks.submit("a"), b = tasks.submit("b")
+			await until(() => tasks.get(a.id)?.status === "running" && tasks.get(b.id)?.status === "running")
+			assert.throws(() => tasks.submit("c"), /busy/)
+			tasks.cancel(a.id)
+			await until(() => tasks.get(a.id)?.status === "cancelled")
+			assert.deepEqual(cancelled, ["a"])
+			assert.equal(tasks.get(b.id)?.status, "running")
+			const c = tasks.submit("c")
+			states.set("b", { status: "completed", result: "B" })
+			states.set("c", { status: "completed", result: "C" })
+			await until(() => !tasks.busy)
+			assert.equal(tasks.get(b.id)?.result, "B")
+			assert.equal(tasks.get(c.id)?.result, "C")
+		} finally { tasks.dispose() }
+	})
+
+	it("reserves a continuing session even before its handle arrives", async () => {
+		let release = () => {}
+		const gate = new Promise<void>(resolve => { release = resolve })
+		const tasks = new ExternalAgentTasks(async prompt => ({
+			sessionId: prompt, taskId: prompt,
+			snapshot: () => ({ status: "completed", result: prompt }),
+			cancel: async () => {},
+			canContinue: () => true,
+			continue: async () => { await gate; return undefined },
+		}), 1000, 5, false, 50, false, 2)
+		try {
+			tasks.submit("owned")
+			await until(() => !tasks.busy)
+			const continuation = tasks.submit("next", "owned")
+			assert.equal(tasks.listSessions()[0]?.continuable, false)
+			assert.throws(() => tasks.submit("duplicate", "owned"), /continuable/)
+			const independent = tasks.submit("other")
+			await until(() => tasks.get(independent.id)?.status === "completed")
+			release()
+			await until(() => !tasks.busy)
+			assert.equal(tasks.get(continuation.id)?.status, "rejected")
+			assert.equal(tasks.listSessions().find(s => s.sessionId === "owned")?.continuable, true)
+		} finally { release(); tasks.dispose() }
+	})
+
+	it("never evicts an active job while other jobs complete", async () => {
+		const tasks = new ExternalAgentTasks(async prompt => ({
+			sessionId: prompt, taskId: prompt,
+			snapshot: () => prompt === "long" ? { status: "running" } : { status: "completed", result: prompt },
+			cancel: async () => {},
+		}), 5000, 5, false, 50, false, 2)
+		try {
+			const long = tasks.submit("long")
+			await until(() => tasks.get(long.id)?.status === "running")
+			for (let i = 0; i < 20; i++) {
+				const short = tasks.submit("short" + i)
+				await until(() => tasks.get(short.id)?.finishedAt !== undefined)
+			}
+			assert.equal(tasks.get(long.id)?.status, "running")
+			assert.ok(tasks.getEvents(long.id)?.length)
+			tasks.cancel(long.id)
+			await until(() => !tasks.busy)
+		} finally { tasks.dispose() }
+	})
+
+	it("blocks new work when any cancellation is quarantined", async () => {
+		let state: AgentSnapshot = { status: "running" }
+		const tasks = new ExternalAgentTasks(async prompt => ({
+			sessionId: prompt, taskId: prompt,
+			snapshot: () => prompt === "bad" ? state : { status: "running" },
+			cancel: async () => { if (prompt === "bad") throw Error("cleanup failed") },
+		}), 1000, 5, false, 20, false, 3)
+		try {
+			const bad = tasks.submit("bad"), other = tasks.submit("other")
+			await until(() => tasks.get(bad.id)?.status === "running" && tasks.get(other.id)?.status === "running")
+			tasks.cancel(bad.id)
+			await until(() => tasks.get(bad.id)?.status === "failed")
+			assert.throws(() => tasks.submit("unsafe"), /busy/)
+			assert.equal(tasks.get(other.id)?.status, "running")
+			state = { status: "stopped" }
+			assert.doesNotThrow(() => tasks.submit("safe"))
+		} finally { tasks.dispose() }
+	})
+
+	it("rejects unsafe or invalid parallel limits", () => {
+		const launch = async () => undefined
+		for (const limit of [0, 4, 1.5, NaN]) assert.throws(() => new ExternalAgentTasks(launch, undefined, undefined, false, undefined, false, limit), RangeError)
+		assert.throws(() => new ExternalAgentTasks(launch, undefined, undefined, true, undefined, false, 2), RangeError)
+	})
+
 })

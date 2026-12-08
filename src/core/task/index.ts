@@ -27,7 +27,7 @@ import { parseMentions } from "@core/mentions"
 import { CommandPermissionController } from "@core/permissions"
 import { summarizeTask } from "@core/prompts/contextManagement"
 import { formatResponse } from "@core/prompts/responses"
-import type { ApiSlotLimiter } from "@core/session/ApiSlotLimiter"
+import { type ApiSlotLimiter, estimateApiRequestTokens } from "@core/session/ApiSlotLimiter"
 import { ApprovalGate } from "@core/session/ApprovalGate"
 import type { Session } from "@core/session/Session"
 import { parseSlashCommands } from "@core/slash-commands"
@@ -1782,6 +1782,10 @@ export class Task {
 			...apiConfiguration,
 			ulid: this.ulid,
 			onRetryAttempt: async (attempt: number, maxRetries: number, delay: number, error: any) => {
+				// [SKYCODE] Давление от провайдера — лимитеру до ожидания UI
+				if (!this.abortController.signal.aborted) {
+					this.apiSlotLimiter?.reportPressure(error)
+				}
 				const skycodeMessages = this.messageStateHandler.getSkycodeMessages()
 				const lastApiReqStartedIndex = findLastIndex(skycodeMessages, (m) => m.say === "api_req_started")
 				if (lastApiReqStartedIndex !== -1) {
@@ -2119,7 +2123,14 @@ export class Task {
 		// [SKYCODE] Слот на запрос к модели: ждём в очереди, если уже идёт максимум стримов.
 		let releaseSlot: () => void = () => {}
 		if (this.apiSlotLimiter) {
-			const acquiring = this.apiSlotLimiter.acquire(this.taskId, this.abortController.signal)
+			// [SKYCODE] Вес запроса — фактический вход этого запроса + ожидаемый выход
+			const estimatedTokens = estimateApiRequestTokens(
+				systemPrompt,
+				contextManagementMetadata.truncatedConversationHistory,
+				tools,
+				this.api.getModel().info.maxTokens,
+			)
+			const acquiring = this.apiSlotLimiter.acquire(this.taskId, this.abortController.signal, estimatedTokens)
 			if (this.apiSlotLimiter.isQueued(this.taskId)) {
 				this.taskState.isWaitingForApiSlot = true
 				void this.postStateToWebview()
@@ -2157,6 +2168,9 @@ export class Task {
 				this.taskState.isWaitingForFirstChunk = false
 			} catch (error) {
 				// [SKYCODE] Не держим слот, пока ждём пользователя/повтор
+				if (!this.abortController.signal.aborted) {
+					this.apiSlotLimiter?.reportPressure(error)
+				}
 				releaseSlot()
 				const isContextWindowExceededError = checkContextWindowExceededError(error)
 				const { model, providerId } = this.getCurrentProviderInfo()
@@ -2320,7 +2334,19 @@ export class Task {
 			// no error, so we can continue to yield all remaining chunks
 			// (needs to be placed outside of try/catch since it we want caller to handle errors not with api_req_failed as that is reserved for first chunk failures only)
 			// this delegates to another generator or iterable object. In this case, it's saying "yield all remaining values from this iterator". This effectively passes along all subsequent chunks from the original stream.
-			yield* iterator
+			try {
+				yield* iterator
+			} catch (error) {
+				// [SKYCODE] Сбой в середине стрима: давление — лимитеру, ошибку отдаём вызывающему как раньше
+				if (!this.abortController.signal.aborted) {
+					this.apiSlotLimiter?.reportPressure(error)
+				}
+				throw error
+			}
+			// [SKYCODE] Стрим отдался целиком без отмены — шаг к восстановлению параллелизма
+			if (!this.abortController.signal.aborted) {
+				this.apiSlotLimiter?.reportSuccess()
+			}
 		} finally {
 			releaseSlot()
 		}

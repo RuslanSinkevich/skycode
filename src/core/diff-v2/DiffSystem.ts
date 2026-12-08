@@ -166,6 +166,33 @@ export class DiffSystem implements DiffDisposable {
     return this.store.getResponseGroup(hunk.responseGroupId)?.taskId;
   }
 
+  /**
+   * [SKYCODE] Файл может править только та задача, которой принадлежат его pending-хунки.
+   * Иначе overlap-reject / preReject молча откажет и перезапишет чужие непроверенные
+   * правки другой вкладки — потеря работы.
+   *
+   * @param fsPath файл
+   * @param taskId задача-инициатор правки (без него — активная задача / task-less "")
+   * @throws Error с именем файла, владельцем чужих хунков и что сделать, чтобы разблокировать
+   */
+  assertFileEditableByTask(fsPath: string, taskId?: string): void {
+    this.ensureInitialized();
+    const key = this.groupKey(taskId);
+    const foreign = this.store
+      .getPendingHunksByFile(fsPath)
+      .filter(h => (this.taskIdOfHunk(h) ?? '') !== key);
+    if (foreign.length === 0) { return; }
+
+    const owner = this.taskIdOfHunk(foreign[0]);
+    const ownerLabel = owner ? `another task (taskId: ${owner})` : 'a task-less edit';
+    const requesterLabel = key ? `this task (taskId: ${key})` : 'the current task-less edit';
+    const msg =
+      `Cannot edit ${path.basename(fsPath)}: ${foreign.length} pending change(s) there are owned by ${ownerLabel}, not ${requesterLabel}. ` +
+      `Work on another file or ask the user to resolve the pending changes first.`;
+    Logger.error(`[DiffSystem] Blocked foreign edit: ${msg}`);
+    throw new Error(msg);
+  }
+
   private syncStoreToWebview(): void {
     const pending = getPendingChangesStorage();
 
@@ -442,7 +469,11 @@ export class DiffSystem implements DiffDisposable {
     startLine: number,
     endLine: number,
     operation: () => Promise<string>,
+    taskId?: string,
   ): Promise<string> {
+    // [SKYCODE] До любого reject/rollback: чужие pending-хунки этого файла блокируют правку
+    this.assertFileEditableByTask(fsPath, taskId);
+
     const pendingHunks = this.store.getPendingHunksByFile(fsPath);
 
     // Find all pending hunks that overlap OR are adjacent to [startLine, endLine)
@@ -535,6 +566,9 @@ export class DiffSystem implements DiffDisposable {
     taskId?: string,
   ): Promise<string> {
     this.ensureInitialized();
+    // [SKYCODE] Владелец захватывается до await'ов: currentTaskId может смениться другой вкладкой
+    const owner = this.groupKey(taskId);
+    this.assertFileEditableByTask(fsPath, owner);
     const rgId = this.ensureResponseGroup(taskId);
     const messageTs = this.getCurrentMessageTs(taskId);
     await this.ensureDocumentLoaded(fsPath);
@@ -549,6 +583,7 @@ export class DiffSystem implements DiffDisposable {
       startLine,
       endLine,
       () => this.hunkApplier.applyReplacement(fsPath, startLine, originalLines, newLines, rgId),
+      owner,
     );
 
     return hunkId;
@@ -561,6 +596,9 @@ export class DiffSystem implements DiffDisposable {
    */
   async deleteLines(fsPath: string, startLine: number, count: number, taskId?: string): Promise<string> {
     this.ensureInitialized();
+    // [SKYCODE] Владелец захватывается до await'ов (см. replaceLines)
+    const owner = this.groupKey(taskId);
+    this.assertFileEditableByTask(fsPath, owner);
     const rgId = this.ensureResponseGroup(taskId);
     const messageTs = this.getCurrentMessageTs(taskId);
     await this.ensureDocumentLoaded(fsPath);
@@ -578,6 +616,7 @@ export class DiffSystem implements DiffDisposable {
         const result = await this.hunkApplier.applyDeletion(fsPath, startLine, count, rgId);
         return result.hunkId;
       },
+      owner,
     );
 
     return hunkId;
@@ -590,6 +629,9 @@ export class DiffSystem implements DiffDisposable {
    */
   async addLines(fsPath: string, afterLine: number, newLines: string[], taskId?: string): Promise<string> {
     this.ensureInitialized();
+    // [SKYCODE] Владелец захватывается до await'ов (см. replaceLines)
+    const owner = this.groupKey(taskId);
+    this.assertFileEditableByTask(fsPath, owner);
     const rgId = this.ensureResponseGroup(taskId);
     const messageTs = this.getCurrentMessageTs(taskId);
     await this.ensureDocumentLoaded(fsPath);
@@ -604,6 +646,7 @@ export class DiffSystem implements DiffDisposable {
       afterLine + 1,   // 1-indexed: line after which we insert
       afterLine + 1,   // same point (zero-width range for insertion)
       () => this.hunkApplier.applyAddition(fsPath, afterLine, newLines, rgId),
+      owner,
     );
 
     return hunkId;
@@ -1146,10 +1189,14 @@ export class DiffSystem implements DiffDisposable {
    * marks all existing hunks as rejected, and returns the restored content so the caller
    * can compute a clean diff against it.
    *
+   * @param taskId [SKYCODE] задача-инициатор новой правки; без неё — активная задача
    * @returns restored file content, or undefined if no pending hunks existed.
    */
-  async preRejectForNewEdit(fsPath: string): Promise<string | undefined> {
+  async preRejectForNewEdit(fsPath: string, taskId?: string): Promise<string | undefined> {
     this.ensureInitialized();
+    // [SKYCODE] Владелец захватывается до await'ов; чужие pending-хунки блокируют pre-reject
+    const owner = this.groupKey(taskId);
+    this.assertFileEditableByTask(fsPath, owner);
 
     const pendingHunks = this.store.getPendingHunksByFile(fsPath);
     if (pendingHunks.length === 0) { return undefined; }
@@ -1224,8 +1271,13 @@ export class DiffSystem implements DiffDisposable {
   /**
    * Write content to a file through the edit guard (prevents false manual-edit detection).
    * Use when updating file content outside the normal addLines/replaceLines flow.
+   *
+   * @param taskId [SKYCODE] задача-инициатор записи; без неё — активная задача
    */
-  async writeFileContent(fsPath: string, content: string): Promise<void> {
+  async writeFileContent(fsPath: string, content: string, taskId?: string): Promise<void> {
+    // [SKYCODE] Захват владельца до await: запись не должна откатывать чужие pending-правки
+    const owner = this.groupKey(taskId);
+    this.assertFileEditableByTask(fsPath, owner);
     await this.hunkApplier.writeFile(fsPath, content);
   }
 

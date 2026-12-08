@@ -689,4 +689,78 @@ describe('DiffSystem (integration)', () => {
       ;(system.getCurrentResponseGroupId('task-B') !== null).should.be.true()
     })
   })
+
+  // ==================== Cross-task pending-edit protection ====================
+
+  describe('Cross-task pending-edit protection', () => {
+    let hunkA: string
+
+    beforeEach(async () => {
+      _addDocument(FILE_A, 'a1\na2\na3')
+      _addDocument(FILE_B, 'b1\nb2\nb3')
+      // Задача A оставляет pending-правки в FILE_A
+      await system.startCheckpoint('A', 1000, 'task-A')
+      hunkA = await system.replaceLines(FILE_A, 1, ['a1'], ['A-1'], 'task-A')
+      // Активной становится задача B со своей группой
+      system.setCurrentTaskId('task-B')
+      await system.startCheckpoint('B', 2000, 'task-B')
+    })
+
+    async function expectBlocked(label: string, run: () => Promise<unknown>): Promise<void> {
+      let error: unknown
+      try {
+        await run()
+      } catch (e) {
+        error = e
+      }
+      if (!error) { throw new Error(`${label} should be blocked as a foreign pending edit`) }
+      String((error as Error).message).should.match(/owned by another task \(taskId: task-A\)/)
+    }
+
+    it('task B cannot replace/add/delete/pre-reject/write task A pending file', async () => {
+      await expectBlocked('replaceLines', () => system.replaceLines(FILE_A, 2, ['a2'], ['B-2'], 'task-B'))
+      await expectBlocked('addLines', () => system.addLines(FILE_A, 2, ['B-insert'], 'task-B'))
+      await expectBlocked('deleteLines', () => system.deleteLines(FILE_A, 3, 1, 'task-B'))
+      await expectBlocked('preRejectForNewEdit', () => system.preRejectForNewEdit(FILE_A, 'task-B'))
+      await expectBlocked('writeFileContent', () => system.writeFileContent(FILE_A, 'hacked', 'task-B'))
+      await expectBlocked('applyWithOverlapCheck', () => system.applyWithOverlapCheck(FILE_A, 1, 2, async () => 'noop', 'task-B'))
+      // без явного taskId берётся активная задача (task-B) — тоже блокируется
+      await expectBlocked('replaceLines (active task)', () => system.replaceLines(FILE_A, 2, ['a2'], ['B-2']))
+
+      // ни файл, ни pending-хунк задачи A не тронуты
+      const content = _getDocumentContent(FILE_A)!
+      content.should.containEql('A-1')
+      content.should.not.containEql('B-2')
+      content.should.not.containEql('B-insert')
+      content.should.not.containEql('hacked')
+      system.getStore().getHunk(hunkA)!.status.should.equal('pending')
+      system.getPendingCount().should.equal(1)
+    })
+
+    it('task B can edit a different file while A has pending hunks', async () => {
+      const hB = await system.replaceLines(FILE_B, 1, ['b1'], ['B-1'], 'task-B')
+      hB.should.be.a.String()
+      _getDocumentContent(FILE_B)!.should.containEql('B-1')
+      system.getPendingCount().should.equal(2)
+      system.getStore().getHunk(hunkA)!.status.should.equal('pending')
+    })
+
+    it('task A can still edit its own file', async () => {
+      // владелец не блокируется
+      await system.replaceLines(FILE_A, 3, ['a3'], ['A-3'], 'task-A')
+      _getDocumentContent(FILE_A)!.should.containEql('A-3')
+      system.getStore().getPendingHunksByFile(FILE_A).length.should.equal(2)
+    })
+
+    it('task B can edit the file after task A accepts its pending changes', async () => {
+      for (const h of system.getStore().getPendingHunksByFile(FILE_A)) {
+        await system.acceptChange(h.id)
+      }
+      system.getPendingCount().should.equal(0)
+
+      const hB = await system.replaceLines(FILE_A, 2, ['a2'], ['B-2'], 'task-B')
+      hB.should.be.a.String()
+      _getDocumentContent(FILE_A)!.should.containEql('B-2')
+    })
+  })
 })

@@ -46,6 +46,14 @@ export class SharedToolHandler implements IFullyManagedTool {
  * Coordinates tool execution by routing to registered handlers.
  * Falls back to legacy switch for unregistered tools.
  */
+// File mutations share a single DiffSystem (including its batch and rendering state).
+const fileMutationTools = new Set<SkycodeDefaultTool>([
+	SkycodeDefaultTool.FILE_NEW, SkycodeDefaultTool.FILE_EDIT, SkycodeDefaultTool.NEW_RULE,
+	SkycodeDefaultTool.DELETE_BLOCK, SkycodeDefaultTool.REPLACE_TEXT, SkycodeDefaultTool.APPLY_PATCH,
+	SkycodeDefaultTool.EDIT_NOTEBOOK, SkycodeDefaultTool.FILE_DELETE,
+])
+let fileMutationInProgress = false
+
 export class ToolExecutorCoordinator {
 	private handlers = new Map<string, IToolHandler>()
 
@@ -82,6 +90,16 @@ export class ToolExecutorCoordinator {
 		if (!handler) {
 			throw new Error(`No handler registered for tool: ${block.name}`)
 		}
-		return handler.execute(config, block)
+		if (!fileMutationTools.has(block.name)) return handler.execute(config, block)
+		if (fileMutationInProgress) {
+			throw new Error("Another file edit is in progress. Perform read-only work or retry later.")
+		}
+		fileMutationInProgress = true
+		try {
+			if (config.taskState.abort) throw new Error("Skycode instance aborted")
+			return await handler.execute(config, block)
+		} finally {
+			fileMutationInProgress = false
+		}
 	}
 }
