@@ -9,7 +9,7 @@ import { describe, it } from "mocha"
 
 describe("Managed standalone Engine (real Node process)", () => {
 	it("starts and stops an authorized workspace through native MCP, independently of Bridge", async function () {
-		this.timeout(90000)
+		this.timeout(120000)
 		const root = await mkdtemp(path.join(os.tmpdir(), "skycode-manager-"))
 		const home = path.join(root, "home")
 		const workspace = path.join(root, "workspace")
@@ -42,12 +42,12 @@ describe("Managed standalone Engine (real Node process)", () => {
 				"try{assert.equal((await client.listTools()).tools.length,13);assert.equal((await invoke('get_engine_status')).granted,false);assert.equal((await call('start_engine')).isError,true);",
 				"await m.authorizeManagedWorkspace(workspace);const started=await invoke('start_engine');assert.equal(started.running,true);assert.equal(started.managed,true);assert.equal(started.busy,false);assert.deepEqual(started.busyReasons,[]);assert.equal((await invoke('get_engine_status')).instanceId,started.instanceId);",
 				"assert.deepEqual(await invoke('list_sessions'),[]);assert.match(await m.localUiUrl(workspace),/^http:\\/\\/127\\.0\\.0\\.1:/);",
-				"const stopped=await invoke('stop_engine');assert.equal(stopped.running,false);const restarted=await invoke('start_engine');assert.notEqual(restarted.instanceId,started.instanceId);assert.equal(restarted.busy,false);assert.deepEqual(restarted.busyReasons,[]);",
+				"let previous=started.instanceId;for(let i=0;i<5;i++){const stopped=await invoke('stop_engine');assert.equal(stopped.running,false);assert.equal((await client.listTools()).tools.length,13);assert.equal((await call('list_sessions')).isError,true);assert.equal((await invoke('get_engine_status')).running,false);const restarted=await invoke('start_engine');assert.notEqual(restarted.instanceId,previous);assert.equal(restarted.busy,false);assert.deepEqual(restarted.busyReasons,[]);assert.equal((await invoke('get_engine_status')).instanceId,restarted.instanceId);assert.deepEqual(await invoke('list_sessions'),[]);previous=restarted.instanceId;}",
 				"assert.equal((await invoke('stop_engine')).running,false);const journal=await invoke('get_engine_diagnostics');assert.ok(journal.entries.some(e=>e.category==='Engine started'));assert.ok(journal.entries.some(e=>e.category==='Engine stopped'));await m.revokeManagedWorkspace(workspace);assert.equal((await invoke('get_engine_status')).granted,false);",
 				"console.log('MANAGED_READY');}finally{try{await m.stopManagedEngine(workspace)}finally{await client.close()}}})().catch(e=>{console.error(e);process.exitCode=1})",
 			].join("\n")
 			const { stdout } = await promisify(execFile)(process.execPath, ["-e", code, manager, workspace, adapter], {
-				timeout: 60000, maxBuffer: 1024 * 1024, env: { ...process.env, HOME: home, USERPROFILE: home },
+				timeout: 90000, maxBuffer: 1024 * 1024, env: { ...process.env, HOME: home, USERPROFILE: home },
 			}).catch(error => { throw new Error(String(error) + "\nstdout: " + error.stdout + "\nstderr: " + error.stderr) })
 			assert.match(stdout, /MANAGED_READY/)
 		} finally {

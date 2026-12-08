@@ -18,6 +18,7 @@ const WebSocket = require("ws") as new (url: string, protocols: string[], option
 const prompt = z.string().trim().min(1).max(4096)
 const jobId = z.string().uuid()
 const sessionId = z.string().regex(/^external_[a-f0-9-]{36}$/)
+const mutatingActions = new Set(["start", "continue", "cancel", "close_session", "close_completed_sessions"])
 
 async function main() {
 	const { values } = parseArgs({ options: { workspace: { type: "string" } }, allowPositionals: false })
@@ -35,26 +36,40 @@ async function main() {
 				headers: { Authorization: "Bearer " + endpoint.token }, maxPayload: 1024 * 1024, handshakeTimeout: 5000,
 			})
 			let finished = false
-			const timer = setTimeout(() => finish(new Error("Engine request timed out")), timeoutMs)
+			let sent = false
+			function transportFailure(message: string) {
+				return new Error(sent && mutatingActions.has(action)
+					? message + "; request outcome unknown. Check task or session state before retrying."
+					: message)
+			}
+			const timer = setTimeout(() => finish(transportFailure("Engine request timed out")), timeoutMs)
 			function finish(error?: Error, result?: unknown) {
 				if (finished) return
 				finished = true
 				clearTimeout(timer)
-				socket.terminate()
+				try { socket.terminate() } catch { /* transport already closed */ }
 				if (error) reject(error)
 				else resolve(result)
 			}
-			socket.on("open", () => socket.send(JSON.stringify({ type: "agent_request", id, action, ...args })))
+			socket.on("open", () => {
+				if (finished) return
+				try {
+					const payload = JSON.stringify({ type: "agent_request", id, action, ...args })
+					sent = true
+					socket.send(payload)
+				} catch { finish(transportFailure("Engine request could not be sent")) }
+			})
 			socket.on("message", (raw: Buffer) => {
 				try {
 					const response = JSON.parse(raw.toString("utf8"))
-					if (response.type !== "agent_response" || response.id !== id) return finish(new Error("Invalid engine response"))
+					if (response.type !== "agent_response" || response.id !== id) return finish(transportFailure("Invalid engine response"))
 					if (response.error) return finish(new Error(String(response.error)))
+					if (!Object.hasOwn(response, "result")) return finish(transportFailure("Invalid engine response"))
 					finish(undefined, response.result)
-				} catch { finish(new Error("Invalid engine response")) }
+				} catch { finish(transportFailure("Invalid engine response")) }
 			})
-			socket.on("error", () => finish(new Error("Could not connect to Skycode Engine")))
-			socket.on("close", () => finish(new Error("Engine connection closed")))
+			socket.on("error", () => finish(transportFailure("Skycode Engine transport failed")))
+			socket.on("close", () => finish(transportFailure("Engine connection closed")))
 		})
 	}
 
