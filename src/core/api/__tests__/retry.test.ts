@@ -42,6 +42,29 @@ function rateLimitError(headers?: Record<string, string>): any {
 	return error
 }
 
+// [SKYCODE] Предел задержки таймера Node (2^31-1 мс): больше — TimeoutOverflowWarning и таймер
+// срабатывает сразу. Сюда же попадают NaN и отрицательные значения — их быть не должно.
+const MAX_TIMER_MS = 2_147_483_647
+
+/** Проверяет, что задержку можно безопасно передать в setTimeout. */
+function assertSafeDelay(delay: unknown): void {
+	;(typeof delay === "number" && Number.isFinite(delay) && delay >= 0 && delay <= MAX_TIMER_MS).should.equal(true)
+}
+
+/**
+ * Подменяет setTimeout: пишет задержки и резолвит сразу. Нужен для тестов клампа — реальный
+ * таймер на 2^31-1 мс (~25 суток) повесил бы прогон.
+ */
+function fakeTimers(sandbox: sinon.SinonSandbox): number[] {
+	const delays: number[] = []
+	sandbox.stub(global as any, "setTimeout").callsFake(((callback: any, ms?: number, ...args: any[]) => {
+		delays.push(ms as number)
+		callback(...args)
+		return 0 as any
+	}) as any)
+	return delays
+}
+
 describe("Retry Decorator", () => {
 	// [SKYCODE] Своя песочница: глобальный sinon.restore() вычищает фейки из общей песочницы,
 	// а соседние наборы (например litellm) держат там модульные стабы и полагаются на sinon.reset().
@@ -119,15 +142,16 @@ describe("Retry Decorator", () => {
 			callCount.should.equal(2)
 			setTimeoutSpy.calledOnce.should.be.true
 			const [, delay] = setTimeoutSpy.getCall(0).args
-			delay?.should.equal(0)
+			// [SKYCODE] Дробные секунды раньше терялись в parseInt("0.01") -> 0 и ретрай шёл без паузы.
+			delay?.should.equal(10)
 			result.should.deepEqual(["success after retry"])
 		})
 
-		it("should respect retry-after header with Unix timestamp", async () => {
+		it("should fall back for a stale legacy Unix timestamp", async () => {
 			const setTimeoutSpy = sandbox.spy(global, "setTimeout")
 			let callCount = 0
 			const fixedDate = new Date("2010-01-01T00:00:00.000Z")
-			const retryTimestamp = Math.floor(fixedDate.getTime() / 1000) + 0.01 // 10ms in the future
+			const retryTimestamp = Math.floor(fixedDate.getTime() / 1000)
 			const target = makeRetrying(
 				async function* () {
 					callCount++
@@ -136,7 +160,7 @@ describe("Retry Decorator", () => {
 					}
 					yield "success after retry"
 				},
-				{ maxRetries: 2, baseDelay: 1000 },
+				{ maxRetries: 2, baseDelay: 10 },
 			)
 
 			const result = await collect(target.run())
@@ -144,8 +168,46 @@ describe("Retry Decorator", () => {
 			callCount.should.equal(2)
 			setTimeoutSpy.calledOnce.should.be.true
 			const [, delay] = setTimeoutSpy.getCall(0).args
-			delay?.should.equal(fixedDate.getTime())
+			delay?.should.equal(10)
 			result.should.deepEqual(["success after retry"])
+		})
+
+		it("handles future reset epochs, HTTP dates and malformed headers safely", async () => {
+			const now = 1_800_000_000_000
+			sandbox.stub(Date, "now").returns(now)
+			const delays = fakeTimers(sandbox)
+			for (const [headers, expected] of [
+				[{ "x-ratelimit-reset": String(now / 1000 + 2) }, 2000],
+				[{ "Retry-After": new Date(now + 3000).toUTCString() }, 3000],
+				[{ "retry-after": "invalid" }, 10],
+				[{ "retry-after": "-1" }, 10],
+				[{ "retry-after": "0x10" }, 10],
+				[{ "x-ratelimit-reset": String(now / 1000 - 1) }, 10],
+			] as const) {
+				let calls = 0
+				const target = makeRetrying(async function* () {
+					if (++calls === 1) throw rateLimitError(headers)
+					yield "ok"
+				}, { maxRetries: 2, baseDelay: 10 })
+				;(await collect(target.run())).should.eql(["ok"])
+				delays[delays.length - 1].should.equal(expected)
+				assertSafeDelay(delays[delays.length - 1])
+			}
+		})
+
+		it("does not retry early when the provider asks for a long delay", async () => {
+			const delays = fakeTimers(sandbox)
+			let calls = 0
+			const error = rateLimitError({ "retry-after": "90000" })
+			const target = makeRetrying(async function* () {
+				calls++
+				throw error
+			}, { maxRetries: 3 })
+			let caught: unknown
+			try { await collect(target.run()) } catch (e) { caught = e }
+			;(caught === error).should.be.true()
+			calls.should.equal(1)
+			delays.should.eql([])
 		})
 
 		it("should use exponential backoff when no retry-after header", async () => {

@@ -22,6 +22,14 @@ describe("Engine diagnostics", () => {
 		assert.equal(classifyDiagnostic("EPERM rename C:/private/state.json"), "Filesystem rename denied or busy (atomic write)")
 		assert.equal(classifyDiagnostic("unrecognized raw response"), "Other error (raw details withheld)")
 	})
+	it("distinguishes missing ripgrep from incomplete search and timeouts", () => {
+		assert.equal(classifyDiagnostic("Could not find binary rg at: private path"), "Ripgrep binary unavailable")
+		assert.equal(classifyDiagnostic("ripgrep process error: spawn rg ENOENT"), "Ripgrep binary unavailable")
+		assert.equal(classifyDiagnostic("ripgrep stopped early; results may be incomplete"), "Search results incomplete (ripgrep stopped early)")
+		assert.equal(classifyDiagnostic("'rg' exited with code 2"), "Search results incomplete (ripgrep stopped early)")
+		assert.equal(classifyDiagnostic("'rg' timed out and was killed"), "Operation timed out")
+		assert.equal(classifyDiagnostic("ripgrep process error: spawn rg EACCES"), "Search failed (ripgrep error)")
+	})
 	it("filters sensitive lines and URLs in visible assistant text", () => {
 		const raw = ["credential", "example marker"].join(" ") + "\nhttps://example.com/private\n" + "a".repeat(64)
 		const safe = sanitizeDiagnosticText(raw)

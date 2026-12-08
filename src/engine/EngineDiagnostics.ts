@@ -4,15 +4,37 @@ import type { AgentContextUsage, AgentDiagnosticMessage } from "@/services/exter
 const MAX_MESSAGES = 32
 const MAX_LOGS = 128
 
+function mentionsRipgrep(text: string): boolean {
+	return /\bripgrep\b|rg\.exe|binary rg|'rg'|\brg\b/i.test(text)
+}
+
+/**
+ * [SKYCODE] Упоминание rg ≠ отсутствие бинарника. Раньше любое сообщение с
+ * "ripgrep"/"'rg'" классифицировалось как unavailable, и таймауты, частичные
+ * результаты и nonzero exit вводили в заблуждение. Здесь только настоящие
+ * признаки «бинарник не найден / не запустился»; остальное — отдельные
+ * фиксированные метки. Сырые логи наружу не отдаём.
+ */
+function classifyRipgrepFailure(text: string): string | undefined {
+	if (!mentionsRipgrep(text)) { return undefined }
+	// Настоящее отсутствие или невозможность запуска: ENOENT/ENOEXEC при spawn, путь не найден.
+	if (/could not find binary|binary (?:rg|ripgrep).*unavailable|(?:spawn|failed to start|process error).*\b(?:ENOENT|ENOEXEC)\b/i.test(text)) return "Ripgrep binary unavailable"
+	if (/timed out|\btimeout\b|ETIMEDOUT|stopped after \d+\s*s\b/i.test(text)) return "Operation timed out"
+	// Процесс отработал частично: nonzero exit, сигнал, явная отметка о неполноте.
+	if (/incomplete|partial|stopped early|exited with code|killed by|terminated by signal|exit code/i.test(text)) return "Search results incomplete (ripgrep stopped early)"
+	return "Search failed (ripgrep error)"
+}
+
 /** Never export raw provider errors, tool payloads, file contents or request bodies. */
 export function classifyDiagnostic(text: string): string {
 	if (/EPERM|EBUSY|EACCES/.test(text) && /rename/i.test(text)) return "Filesystem rename denied or busy (atomic write)"
 	if (/reading ['"]ts['"]/.test(text)) return "TypeError: cannot read timestamp of undefined message"
-	if (/ripgrep|binary rg|rg\.exe/i.test(text)) return "Ripgrep binary unavailable"
+	const ripgrep = classifyRipgrepFailure(text)
+	if (ripgrep) return ripgrep
 	if (/API key|authentication|unauthorized|\b401\b/i.test(text)) return "Provider authentication failed or missing credentials"
 	if (/\b429\b|rate.limit/i.test(text)) return "Provider rate limit"
 	if (/\b403\b|forbidden/i.test(text)) return "Provider or resource access denied"
-	if (/timeout|ETIMEDOUT/i.test(text)) return "Operation timed out"
+	if (/timeout|timed out|ETIMEDOUT|stopped after \d+\s*s\b/i.test(text)) return "Operation timed out"
 	if (/ECONNREFUSED|ECONNRESET|ENOTFOUND|network/i.test(text)) return "Network connection failed"
 	if (/\b50[0234]\b/.test(text)) return "Provider or upstream server error"
 	if (/persist|write task history/i.test(text)) return "State persistence failed"

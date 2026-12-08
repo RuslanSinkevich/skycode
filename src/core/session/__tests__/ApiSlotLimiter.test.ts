@@ -236,7 +236,7 @@ describe("ApiSlotLimiter", () => {
 		for (const error of [{ status: 429 }, { status: 503 }, { status: 529 }, { code: "ETIMEDOUT" }, { message: "connection error" }]) {
 			isApiPressure(error).should.equal(true)
 		}
-		for (const error of [{ status: 401 }, { status: 400, message: "context window exceeded" }, { name: "AbortError", status: 429 }, null]) {
+		for (const error of [{ status: 401 }, { status: 403 }, { status: 400, message: "context window exceeded" }, { name: "AbortError", status: 429 }, null]) {
 			isApiPressure(error).should.equal(false)
 		}
 	})

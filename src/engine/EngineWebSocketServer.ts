@@ -167,7 +167,7 @@ export async function startEngineServer(options: EngineServerOptions) {
 			}
 			const connection = isAgent && agents ? {
 				async receive(input: unknown) { send(await dispatchAgentRequest(agents, input, options.agentDiscovery ? {
-					workspace: options.agentDiscovery.workspace, host: options.agentDiscovery.host, instanceId, diagnostics: true, llmLoad: options.controller.apiSlotLimiter.snapshot(), ...(options.agentTrustedSession ? { trustedSession: true } : {}),
+					workspace: options.agentDiscovery.workspace, host: options.agentDiscovery.host, instanceId, diagnostics: true, ...(options.agentTrustedSession ? { trustedSession: true } : {}),
 				} : undefined, diagnostics?.get)) },
 				close() {},
 			} : new EngineRpcConnection(options.controller, send)

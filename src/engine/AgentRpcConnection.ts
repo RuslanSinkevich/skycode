@@ -1,5 +1,4 @@
 import { z } from "zod"
-import type { ApiLoadSnapshot } from "@/core/session/ApiSlotLimiter"
 import type { ExternalAgentTasks } from "@/services/external-access/ExternalAgentTasks"
 
 const jobId = z.string().uuid()
@@ -15,7 +14,7 @@ const request = z.object({
 }).strict()
 
 /** Restricted external task protocol; does not expose the owner ProtoBus or approve commands. */
-export async function dispatchAgentRequest(tasks: ExternalAgentTasks, value: unknown, info?: { workspace: string; host: "standalone" | "embedded"; instanceId: string; diagnostics?: boolean; trustedSession?: boolean; llmLoad?: ApiLoadSnapshot }, getLogs?: (since: number, until: number) => unknown) {
+export async function dispatchAgentRequest(tasks: ExternalAgentTasks, value: unknown, info?: { workspace: string; host: "standalone" | "embedded"; instanceId: string; diagnostics?: boolean; trustedSession?: boolean }, getLogs?: (since: number, until: number) => unknown) {
 	const parsed = request.safeParse(value)
 	if (!parsed.success) return { type: "agent_response", error: "Invalid agent request" }
 	const input = parsed.data
