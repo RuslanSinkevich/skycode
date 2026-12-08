@@ -8,9 +8,11 @@ async function unsupported(): Promise<never> {
 
 export function createNodeHostBridge(root: string): HostBridgeClientProvider {
 	return {
+		diagnosticsSource: "unavailable",
 		workspaceClient: {
 			getWorkspacePaths: async () => ({ paths: [root] }),
 			saveOpenDocumentIfDirty: async () => ({ wasSaved: false }),
+			// Legacy diff comparison expects an array; read_diagnostics checks diagnosticsSource first.
 			getDiagnostics: async () => ({ fileDiagnostics: [] }),
 			openProblemsPanel: unsupported,
 			openInFileExplorerPanel: unsupported,

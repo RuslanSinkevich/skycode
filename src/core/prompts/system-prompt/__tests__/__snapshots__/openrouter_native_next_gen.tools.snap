@@ -369,7 +369,7 @@
     "type": "function",
     "function": {
       "name": "read_diagnostics",
-      "description": "Read linter/compiler errors from VS Code. ALWAYS use instead of running eslint/tsc manually. Returns errors with file paths and line numbers.",
+      "description": "Read current editor diagnostics if available. Does not run a compiler, linter or tests. If unavailable, use permitted project checks or report verification not performed. Empty snapshot is not proof of correctness.",
       "strict": false,
       "parameters": {
         "type": "object",

@@ -32,13 +32,15 @@ const FILE_TOOLS = new Set([
 	"list_code_definition_names",
 	"glob",
 	"grep",
+	"codebase_search",
+	"codebase search",
 ])
 const COMMAND_TOOLS = new Set(["execute_command", "check_background_command"])
 const EDIT_TOOLS = new Set(["write_to_file", "replace_in_file", "replace_text", "apply_patch"])
 
 const ENV_RE = /<environment_details>[\s\S]*?(?:<\/environment_details>|$)/g
 const FILE_CONTENT_RE = /<file_content\b[\s\S]*?(?:<\/file_content>|$)/g
-const RESULT_PREFIX_RE = /^\s*\[([a-z_][a-z0-9_]*)(?: for [^\]]*)?\] Result:/
+const RESULT_PREFIX_RE = /^\s*\[([a-z_][a-z0-9_]*(?: search)?)(?: for [^\]]*)?\] Result:/
 
 const CYRILLIC_RE = /[Ѐ-ӿ]/g
 

@@ -9,7 +9,7 @@ const generic: SkycodeToolSpec = {
 	id,
 	name: "read_diagnostics",
 	description:
-		"Read linter errors, compiler warnings, and other diagnostics from VS Code. IMPORTANT: Always use this tool instead of running eslint/tsc manually - it's faster and more reliable. Use after making code changes to check for syntax errors, type errors, or other issues. Returns errors and warnings with file paths, line numbers, and messages.",
+		"Read the current editor diagnostics snapshot, if connected. Does not run a compiler, linter or tests. If unavailable, do not repeat expecting a different result; use permitted project checks or report verification not performed. An empty snapshot does not prove code compiles.",
 	parameters: [
 		{
 			name: "paths",
@@ -25,7 +25,7 @@ const NATIVE_GPT_5: SkycodeToolSpec = {
 	id,
 	name: "read_diagnostics",
 	description:
-		"Read linter/compiler errors from VS Code. ALWAYS use instead of running eslint/tsc manually. Returns errors with file paths and line numbers.",
+		"Read current editor diagnostics if available. Does not run a compiler, linter or tests. If unavailable, use permitted project checks or report verification not performed. Empty snapshot is not proof of correctness.",
 	parameters: [
 		{
 			name: "paths",

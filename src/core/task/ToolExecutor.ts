@@ -21,6 +21,7 @@ import { formatResponse } from "../prompts/responses"
 import { StateManager } from "../storage/StateManager"
 import { WorkspaceRootManager } from "../workspace"
 import { registerToolCall, repeatNote } from "./toolCallSignature"
+import { explorationCheckpoint, explorationGuidance } from "./explorationStrategy"
 import { ERROR_PREFIX, ToolRecoveryTracker } from "./toolRecovery"
 import type { DiagnosticFields } from "./toolDiagnostics"
 import { t } from "@/i18n/backend-i18n"
@@ -681,12 +682,14 @@ export class ToolExecutor {
 		}
 
 		// Inject anti-loop nudge when too many read-only tools in a row
-		if (this.taskState.consecutiveReadOnlyToolCalls >= limits.maxConsecutiveReadOnlyTools) {
+		const checkpoint = explorationCheckpoint(this.taskState.consecutiveReadOnlyToolCalls, limits.maxConsecutiveReadOnlyTools)
+		if (checkpoint) {
+			this.taskState.explorationTrace.guard(this.taskState.apiRequestCount, this.taskState.consecutiveReadOnlyToolCalls, limits.maxConsecutiveReadOnlyTools)
 			this.taskState.userMessageContent.push({
 				type: "text",
-				text: `[SESSION GUARD] You have used ${this.taskState.consecutiveReadOnlyToolCalls} consecutive exploration tools. Check what evidence is still missing. Continue focused reads when needed, or report your findings and uncertainties. Keep actions within the user's request.`,
+				text: explorationGuidance(this.taskState.consecutiveReadOnlyToolCalls),
 			})
-			this.taskState.consecutiveReadOnlyToolCalls = 0
+			if (checkpoint === "regular") this.taskState.consecutiveReadOnlyToolCalls = 0
 		}
 
 		// Session budget warning at 80% of limit
@@ -911,7 +914,9 @@ export class ToolExecutor {
 			// Execute the actual tool
 			toolResult = await this.coordinator.execute(config, block)
 			toolWasExecuted = true
-			this.taskState.toolDiagnostics.record("execution", typeof toolResult === "string" && toolResult.startsWith(ERROR_PREFIX) ? "result-error" : "completed", this.diagnosticFields(block))
+			if (!this.taskState.explorationTrace.observe({ tool: block.name, params: block.params, result: toolResult, request: this.taskState.apiRequestCount, elapsedMs: Date.now() - executionStartTime })) {
+				this.taskState.toolDiagnostics.record("execution", typeof toolResult === "string" && toolResult.startsWith(ERROR_PREFIX) ? "result-error" : "completed", this.diagnosticFields(block))
+			}
 			this.pushToolResult(toolResult, block)
 
 			// Track the last executed tool for consecutive call detection (used by act_mode_respond)

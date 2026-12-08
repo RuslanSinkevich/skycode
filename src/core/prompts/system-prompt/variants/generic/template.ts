@@ -67,7 +67,7 @@ const GENERIC_RULES = (context: SystemPromptContext) => {
 <making_code_changes>
 - You MUST read a file (read_file) before editing it. Never edit blindly.
 - ALWAYS prefer editing existing files over creating new ones. Only create new files when explicitly required.
-- After editing a file, use read_diagnostics to check for errors you may have introduced. Fix them before moving on.
+- After editing, check available editor diagnostics and fix introduced errors. An empty snapshot is not a build/test result. If unavailable, use permitted project checks or report verification not performed; do not repeat the unavailable tool.
 - When adding dependencies, use the project's package manager (npm, pip, etc.) to add the latest version. Do NOT make up or guess version numbers.
 - Never generate extremely long hashes, binary content, or non-textual code.
 - If you need multiple changes in the same file, use a single replace_in_file call with multiple SEARCH/REPLACE blocks rather than multiple separate calls.

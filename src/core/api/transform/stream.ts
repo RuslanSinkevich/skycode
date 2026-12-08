@@ -1,5 +1,12 @@
+import type { StreamObservation } from "./stream-observation"
+
 export type ApiStream = AsyncGenerator<ApiStreamChunk> & { id?: string }
-export type ApiStreamChunk = ApiStreamTextChunk | ApiStreamThinkingChunk | ApiStreamUsageChunk | ApiStreamToolCallsChunk
+export type ApiStreamChunk = ApiStreamTextChunk | ApiStreamThinkingChunk | ApiStreamUsageChunk | ApiStreamToolCallsChunk | ApiStreamObservationChunk
+
+export interface ApiStreamObservationChunk {
+	type: "observation"
+	observation: StreamObservation
+}
 
 export interface ApiStreamTextChunk {
 	type: "text"

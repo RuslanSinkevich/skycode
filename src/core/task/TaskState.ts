@@ -3,6 +3,7 @@ import { AssistantMessageContent } from "@core/assistant-message"
 import type { ReadFileCacheEntry } from "./tools/handlers/readFileSlicing"
 import type { HookExecution } from "./types/HookExecution"
 import { ToolDiagnostics } from "./toolDiagnostics"
+import { ExplorationTrace } from "./explorationTrace"
 
 export class TaskState {
 	// Streaming flags
@@ -44,6 +45,7 @@ export class TaskState {
 
 	// Task-local diagnostics, not part of persisted conversation or model context.
 	readonly toolDiagnostics = new ToolDiagnostics()
+	readonly explorationTrace = new ExplorationTrace()
 
 	// Error tracking
 	consecutiveMistakeCount: number = 0

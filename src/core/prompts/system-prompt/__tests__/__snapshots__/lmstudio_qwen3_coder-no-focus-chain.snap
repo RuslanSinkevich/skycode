@@ -231,7 +231,7 @@ Usage:
 </list_code_definition_names>
 
 ## read_diagnostics
-Description: Read linter errors, compiler warnings, and other diagnostics from VS Code. IMPORTANT: Always use this tool instead of running eslint/tsc manually - it's faster and more reliable. Use after making code changes to check for syntax errors, type errors, or other issues. Returns errors and warnings with file paths, line numbers, and messages.
+Description: Read the current editor diagnostics snapshot, if connected. Does not run a compiler, linter or tests. If unavailable, do not repeat expecting a different result; use permitted project checks or report verification not performed. An empty snapshot does not prove code compiles.
 Parameters:
 - paths: (optional) Optional. Comma-separated list of file or directory paths to filter diagnostics. If not provided, returns diagnostics for all files in the workspace. Example: "src/index.ts,src/utils/"
 Usage:
@@ -339,7 +339,7 @@ In each user message, the environment_details will specify the current mode. The
 - You have access to MCP servers that may provide additional tools and resources. Each server may provide different capabilities that you can use to accomplish tasks more effectively.
 
 <linting_workflow>
-After editing files, use the read_diagnostics tool to check for errors you may have introduced. If there are new errors caused by your changes, fix them immediately. Do not leave broken code behind. This workflow is: edit → check diagnostics → fix if needed.
+After editing, check available diagnostics and fix introduced errors. An editor snapshot is not a build or test result. If diagnostics are unavailable, use permitted project checks or explicitly report that verification was not performed. Do not repeat an unavailable tool or bypass approvals.
 </linting_workflow>
 
 <recommended_workflow>
@@ -348,7 +348,7 @@ When asked to make edits or improvements:
 2. Use search_files or list_code_definition_names to find relevant code.
 3. Use read_file to examine the files you plan to modify.
 4. Make changes using replace_in_file (preferred) or write_to_file.
-5. Use read_diagnostics to verify no errors were introduced.
+5. Check available diagnostics and run appropriate permitted validation; distinguish actual test/build results from review and editor snapshots.
 6. If your changes could affect other files, use search_files to find and update them.
 </recommended_workflow>
 

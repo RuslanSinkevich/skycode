@@ -4,6 +4,8 @@ import { toolUseNames } from "@shared/tools"
 const tools = new Set<string>(toolUseNames)
 const params = new Set<string>(toolParamNames)
 const codes = {
+	"diagnostics": ["unavailable", "snapshot-empty", "snapshot-problems", "snapshot-failed"],
+	"read-cache": ["hit", "no-entry", "content-changed", "history-rewritten", "range-changed", "history-shortened", "history-deleted", "explicit-range"],
 	"native-parse": ["missing-id", "missing-name", "invalid-json", "non-object", "no-arguments"],
 	"validation": ["unknown-tool", "mode-restricted", "missing-param", "ownership", "permission", "match", "noop", "size", "other", "lightweight", "unavailable", "missing", "file-not-found"],
 	"execution": ["completed", "exception", "result-error", "skipped-previous-rejection", "skipped-parallel"],

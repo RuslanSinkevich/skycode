@@ -89,6 +89,24 @@ export function sliceForRead(text: string, startLine?: number, endLine?: number,
  * Только если: тот же hash, не менялся conversationHistoryDeletedRange (нет truncation/condense),
  * и прошлый результат лежит за пределами удалённого диапазона.
  */
+export type ReadCacheDecision = "hit" | "no-entry" | "content-changed" | "history-rewritten" | "range-changed" | "history-shortened" | "history-deleted"
+
+export function readCacheDecision(
+	entry: ReadFileCacheEntry | undefined,
+	hash: string,
+	deletedRange: [number, number] | undefined,
+	historyLength = Number.POSITIVE_INFINITY,
+	generation = 0,
+): ReadCacheDecision {
+	if (!entry) return "no-entry"
+	if (entry.hash !== hash) return "content-changed"
+	if ((entry.generation ?? 0) !== generation) return "history-rewritten"
+	if (entry.deletedRangeKey !== deletedRangeKey(deletedRange)) return "range-changed"
+	if (historyLength < entry.historyLength) return "history-shortened"
+	if (deletedRange && entry.historyLength <= deletedRange[1]) return "history-deleted"
+	return "hit"
+}
+
 export function canStubReread(
 	entry: ReadFileCacheEntry | undefined,
 	hash: string,
@@ -96,23 +114,7 @@ export function canStubReread(
 	historyLength = Number.POSITIVE_INFINITY,
 	generation = 0,
 ): boolean {
-	if (!entry || entry.hash !== hash) {
-		return false
-	}
-	if ((entry.generation ?? 0) !== generation) {
-		return false
-	}
-	if (entry.deletedRangeKey !== deletedRangeKey(deletedRange)) {
-		return false
-	}
-	// [SKYCODE] История стала короче (откат сообщений) — прошлого результата может уже не быть
-	if (historyLength < entry.historyLength) {
-		return false
-	}
-	if (deletedRange && entry.historyLength <= deletedRange[1]) {
-		return false
-	}
-	return true
+	return readCacheDecision(entry, hash, deletedRange, historyLength, generation) === "hit"
 }
 
 export function unchangedStub(totalLines: number): string {

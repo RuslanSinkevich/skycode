@@ -9,6 +9,8 @@ import {
  * Interface for host bridge client providers
  */
 export interface HostBridgeClientProvider {
+	/** Distinguish real editor snapshots from compatibility stubs. */
+	diagnosticsSource?: "editor" | "unavailable"
 	workspaceClient: WorkspaceServiceClientInterface
 	envClient: EnvServiceClientInterface
 	windowClient: WindowServiceClientInterface

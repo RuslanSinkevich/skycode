@@ -54,9 +54,9 @@ describe("ApiSlotLimiter", () => {
 	})
 
 	it("grants up to the limit immediately and queues the rest", async () => {
-		const l = new ApiSlotLimiter(2)
-		await l.acquire("a")
-		await l.acquire("b")
+		const l = new ApiSlotLimiter(2, { adaptive: false, tokenBudget: DEFAULT_API_TOKEN_BUDGET })
+		const a = await l.acquire("a")
+		const b = await l.acquire("b")
 		let granted = false
 		const p = l.acquire("c").then((r) => {
 			granted = true
@@ -66,7 +66,11 @@ describe("ApiSlotLimiter", () => {
 		granted.should.equal(false)
 		l.isQueued("c").should.equal(true)
 		l.activeCount.should.equal(2)
-		void p
+		a()
+		const c = await p
+		b()
+		c()
+		l.activeCount.should.equal(0)
 	})
 
 	it("release hands the slot to waiters in FIFO order", async () => {

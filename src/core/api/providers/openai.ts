@@ -12,6 +12,8 @@ import { convertToR1Format } from "../transform/r1-format"
 import { ApiStream } from "../transform/stream"
 import { getOpenAIToolParams, ToolCallProcessor } from "../transform/tool-call-processor"
 import { ThinkTagStreamParser } from "../transform/think-tag-parser"
+import { StreamObservationCounter } from "../transform/stream-observation"
+import { measureRequestContext, observeRequestUsage } from "../transform/request-context-observation"
 import {
 	isExtraSamplingRejection,
 	isExtraSamplingUnsupported,
@@ -204,13 +206,17 @@ export class OpenAiHandler implements ApiHandler {
 		const toolCallProcessor = new ToolCallProcessor()
 		const thinkParser = new ThinkTagStreamParser()
 		let nativeReasoningReceived = false
+		const observation = new StreamObservationCounter()
+		const contextObservation = measureRequestContext(systemPrompt, messages, openAiMessages, tools)
 
 		for await (const chunk of stream) {
+			observation.raw(chunk.choices?.[0])
 			const delta = chunk.choices?.[0]?.delta
 
 			// Native reasoning_content (some LM Studio versions, cloud APIs)
 			if (delta && "reasoning_content" in delta && delta.reasoning_content) {
 				nativeReasoningReceived = true
+				observation.emitted("reasoning", typeof delta.reasoning_content === "string" ? delta.reasoning_content.length : 0)
 				yield {
 					type: "reasoning",
 					reasoning: (delta.reasoning_content as string | undefined) || "",
@@ -219,19 +225,24 @@ export class OpenAiHandler implements ApiHandler {
 
 			if (delta?.content) {
 				if (nativeReasoningReceived) {
+					observation.emitted("text", delta.content.length)
 					yield { type: "text", text: delta.content }
 				} else {
 					const { reasoning, text } = thinkParser.process(delta.content)
-					if (reasoning) { yield { type: "reasoning", reasoning } }
-					if (text) { yield { type: "text", text } }
+					if (reasoning) { observation.emitted("reasoning", reasoning.length); yield { type: "reasoning", reasoning } }
+					if (text) { observation.emitted("text", text.length); yield { type: "text", text } }
 				}
 			}
 
 			if (delta?.tool_calls) {
-				yield* toolCallProcessor.processToolCallDeltas(delta.tool_calls)
+				for (const tool of toolCallProcessor.processToolCallDeltas(delta.tool_calls)) {
+					observation.emitted("toolDeltas")
+					yield tool
+				}
 			}
 
 			if (chunk.usage) {
+				observeRequestUsage(contextObservation, chunk.usage)
 				const promptTokens = chunk.usage.prompt_tokens || 0
 				const cachedTokens = chunk.usage.prompt_tokens_details?.cached_tokens || 0
 				// @ts-expect-error-next-line
@@ -245,6 +256,7 @@ export class OpenAiHandler implements ApiHandler {
 				}
 			}
 		}
+		yield { type: "observation", observation: observation.completed(contextObservation) }
 	}
 
 	getModel(): { id: string; info: ModelInfo } {

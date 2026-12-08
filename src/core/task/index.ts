@@ -3070,6 +3070,9 @@ export class Task {
 				const loopDetector = new RepetitionLoopDetector()
 				for await (const chunk of stream) {
 					switch (chunk.type) {
+						case "observation":
+							this.taskState.explorationTrace.stream(this.taskState.apiRequestCount, chunk.observation)
+							continue
 						case "usage":
 							this.streamHandler.setRequestId(chunk.id)
 							didReceiveUsageChunk = true

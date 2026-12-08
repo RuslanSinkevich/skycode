@@ -151,7 +151,7 @@ export function createVscodeExternalAgent(
 						const all = ownedTask.messageStateHandler.getSkycodeMessages()
 						const offset = afterTs === undefined ? 1 : all.findIndex((m) => m.ts === afterTs) + 1
 						if (offset <= 0) return []
-						const observations = ownedTask.taskState.toolDiagnostics.snapshot(diagnosticSince).slice(-24)
+						const observations = [...ownedTask.taskState.toolDiagnostics.snapshot(diagnosticSince), ...ownedTask.taskState.explorationTrace.snapshot(diagnosticSince)].sort((a, b) => a.ts - b.ts).slice(-24)
 						const prose = diagnosticMessages(all.slice(offset)).slice(-(32 - observations.length))
 						return [...prose, ...observations].sort((a, b) => a.ts - b.ts)
 					},

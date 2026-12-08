@@ -12,7 +12,7 @@ import type { IFullyManagedTool } from "../ToolExecutorCoordinator"
 import type { ToolValidator } from "../ToolValidator"
 import type { TaskConfig } from "../types/TaskConfig"
 import type { StronglyTypedUIHelpers } from "../types/UIHelpers"
-import { canStubReread, deletedRangeKey, hashContent, parseLineParam, sliceForRead, unchangedStub } from "./readFileSlicing"
+import { readCacheDecision, deletedRangeKey, hashContent, parseLineParam, sliceForRead, unchangedStub } from "./readFileSlicing"
 
 export class ReadFileToolHandler implements IFullyManagedTool {
 	readonly name = SkycodeDefaultTool.FILE_READ
@@ -139,17 +139,17 @@ export class ReadFileToolHandler implements IFullyManagedTool {
 		const cache = config.taskState.readFileCache
 		if (!hasRange) {
 			const prev = cache.get(cacheKey)
-			if (
-				canStubReread(
-					prev,
-					hash,
-					config.taskState.conversationHistoryDeletedRange,
-					config.messageState.getApiConversationHistory().length,
-					config.taskState.historyGeneration,
-				)
-			) {
-				return unchangedStub(prev!.totalLines)
-			}
+			const decision = readCacheDecision(
+				prev,
+				hash,
+				config.taskState.conversationHistoryDeletedRange,
+				config.messageState.getApiConversationHistory().length,
+				config.taskState.historyGeneration,
+			)
+			config.taskState.toolDiagnostics.record("read-cache", decision, { tool: this.name, request: config.taskState.apiRequestCount })
+			if (decision === "hit") return unchangedStub(prev!.totalLines)
+		} else {
+			config.taskState.toolDiagnostics.record("read-cache", "explicit-range", { tool: this.name, request: config.taskState.apiRequestCount })
 		}
 
 		const slice = sliceForRead(text, startLine, endLine)

@@ -17,6 +17,10 @@ const RUSSIAN_PREFERRED_LANGUAGE_PREFIX = "russian"
 // --- English translations ---
 const en: Record<string, string> = {
 	"task.toolError": "Tool {{tool}} failed: {{error}}",
+	"task.diagnosticsUnavailable": "Diagnostics unavailable: no editor diagnostics provider is connected. Compiler, linter and tests were not run.",
+	"task.diagnosticsFailed": "Could not retrieve editor diagnostics. Verification was not performed.",
+	"task.diagnosticsSnapshotEmpty": "No errors or warnings in the current editor diagnostics snapshot. This is not a build or test result.",
+	"task.diagnosticsSnapshotProblems": "Editor diagnostics: {{errors}} error(s), {{warnings}} warning(s). No new build or tests were run.",
 	"task.unknownTool": "Tool {{tool}} is unavailable.",
 	"task.askRestricted": "Tool {{tool}} is unavailable in Ask mode. This mode is read-only.",
 	"task.chatRestricted": "Tool {{tool}} is unavailable in Chat mode.",
@@ -111,6 +115,10 @@ const en: Record<string, string> = {
 const ru: Record<string, string> = {
 	// allow-any-unicode-next-line
 	"task.toolError": "Ошибка инструмента {{tool}}: {{error}}",
+	"task.diagnosticsUnavailable": "Диагностика недоступна: источник диагностики редактора не подключён. Компилятор, линтер и тесты не запускались.",
+	"task.diagnosticsFailed": "Не удалось получить диагностику редактора. Проверка не выполнена.",
+	"task.diagnosticsSnapshotEmpty": "В текущем снимке диагностики редактора нет ошибок и предупреждений. Это не результат сборки или тестов.",
+	"task.diagnosticsSnapshotProblems": "Диагностика редактора: ошибок — {{errors}}, предупреждений — {{warnings}}. Новая сборка и тесты не запускались.",
 	// allow-any-unicode-next-line
 	"task.unknownTool": "Инструмент {{tool}} недоступен.",
 	// allow-any-unicode-next-line
