@@ -25,7 +25,7 @@ const generic: SkycodeToolSpec = {
 			name: "content",
 			required: true,
 			instruction: "A self-contained HTML fragment or an <svg>. Inline CSS only; no scripts.",
-			usage: "<table>...</table> or <svg>...</svg>",
+			usage: "<div><h3>Card title</h3><p>Card content</p></div>",
 		},
 		TASK_PROGRESS_PARAMETER,
 	],

@@ -7,7 +7,7 @@ const id = SkycodeDefaultTool.READ_SYMBOL
 
 // [SKYCODE] Чтение одной функции/метода/класса по имени вместо всего файла
 const DESCRIPTION =
-	"Read one or more functions/methods/classes from a file by name, with line numbers. Prefer this over read_file when you need a specific symbol from a large file. Use list_code_definition_names to see available symbols."
+	"Read functions/methods/classes by name from a file (with line numbers, up to 400 lines per definition). Prefer this for specific symbols in large files. If the symbol is missing, unsupported or truncated, follow the returned hints and use search_files or read_file ranges as needed. Use list_code_definition_names on the containing directory to discover definitions."
 
 const PARAMETERS: SkycodeToolSpec["parameters"] = [
 	{

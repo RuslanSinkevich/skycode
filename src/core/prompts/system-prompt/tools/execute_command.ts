@@ -9,7 +9,7 @@ const TIMEOUT_PARAM = {
 	required: false,
 	type: "integer" as const,
 	instruction:
-		"Timeout in seconds (default: VS Code 20, background 120). After timeout the process keeps running; use its ID with check_background_command. Increase for long builds/tests.",
+		"Maximum wait in seconds (positive integer). An explicit timeout disables VS Code's default 20-second auto-proceed; without it, background execution waits 120 seconds. A command reported as still running has not completed; check its returned ID with check_background_command. Set a longer timeout for long builds/tests.",
 	usage: "120",
 }
 

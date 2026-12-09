@@ -10,14 +10,7 @@ const GENERIC: SkycodeToolSpec = {
 	id,
 	name: "edit_notebook",
 	description:
-		"Use this tool to edit a Jupyter notebook (.ipynb) cell. Supports editing existing cells via search & replace and creating new cells.\n" +
-		"- If you need to edit an existing cell, set 'is_new_cell' to false and provide both 'old_string' and 'new_string'.\n" +
-		"  The tool will replace ONE occurrence of 'old_string' with 'new_string' in the specified cell.\n" +
-		"- If you need to create a new cell, set 'is_new_cell' to true and provide 'new_string' (keep 'old_string' empty).\n" +
-		"- Cell indices are 0-based.\n" +
-		"- The old_string MUST uniquely identify the text you want to change within the cell.\n" +
-		"- If you need to create a new notebook, just set 'is_new_cell' to true and cell_idx to 0.\n" +
-		"- ALWAYS provide ALL required parameters.",
+		"Edit or insert a Jupyter notebook (.ipynb) cell. An edit replaces exactly one occurrence of old_string; it must uniquely identify the target within that cell. To create a new notebook, set is_new_cell=true and cell_idx=0. Provide all required parameters.",
 	parameters: [
 		{
 			name: "target_notebook",

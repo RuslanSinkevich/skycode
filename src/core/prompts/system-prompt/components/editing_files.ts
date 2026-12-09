@@ -20,6 +20,6 @@ export async function getEditingFilesSection(variant: PromptVariant, context: Sy
 	if (tools.has(SkycodeDefaultTool.FILE_NEW)) lines.push(context.lightweightMode || (!tools.has(SkycodeDefaultTool.FILE_EDIT) && tools.has(SkycodeDefaultTool.REPLACE_TEXT))
 		? "- Use write_to_file only for new files."
 		: "- Use write_to_file for new files or justified full rewrites. Provide the complete final file.")
-	lines.push("- Use the returned final content, including formatting, for further edits.")
+	lines.push("- Use the returned final content, including formatting, for further edits. If only changed regions are shown, read missing ranges before editing elsewhere.")
 	return lines.join("\n")
 }

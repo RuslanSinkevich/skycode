@@ -8,7 +8,7 @@ const generic: SkycodeToolSpec = {
 	id: SkycodeDefaultTool.ASK,
 	name: "ask_followup_question",
 	description:
-		"Ask the user a question to gather additional information needed to complete the task. This tool should be used when you encounter ambiguities, need clarification, or require more details to proceed effectively. It allows for interactive problem-solving by enabling direct communication with the user. Use this tool judiciously to maintain a balance between gathering necessary information and avoiding excessive back-and-forth.",
+		"Ask the user for clarification only when information needed to complete the task cannot be obtained from the conversation or available tools. Ask a focused question; avoid unnecessary back-and-forth.",
 	contextRequirements: (context) => !context.yoloModeToggled,
 	parameters: [
 		{

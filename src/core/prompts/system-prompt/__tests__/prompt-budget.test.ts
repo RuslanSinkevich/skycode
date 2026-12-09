@@ -9,6 +9,7 @@ describe("System prompt budget audit", () => {
 		const modes = ["act", "plan", "ask", "debug", "chat"] as const
 		const profiles = [
 			{ name: "standard/xml", providerId: "openai", native: false, compact: false },
+			{ name: "standard/qwen-xml", providerId: "openai", native: false, compact: false, modelId: "qwen3.8-27b-fp8" },
 			{ name: "standard/openai", providerId: "openai", native: true, compact: false },
 			{ name: "standard/anthropic", providerId: "anthropic", native: true, compact: false },
 			{ name: "standard/gemini", providerId: "gemini", native: true, compact: false },
@@ -22,7 +23,7 @@ describe("System prompt budget audit", () => {
 					cwd: "/test/project", ide: "TestIde", osName: "Windows", isTesting: true, mode,
 					providerInfo: {
 						providerId: profile.providerId,
-						model: { id: "future-model", info: { supportsPromptCache: false } },
+						model: { id: profile.modelId ?? "future-model", info: { supportsPromptCache: false } },
 						mode,
 					},
 					enableNativeToolCalls: profile.native,
@@ -68,6 +69,24 @@ describe("System prompt budget audit", () => {
 				expect(names).not.to.include("web_fetch")
 				expect(names).not.to.include("browser_action")
 				expect(names).not.to.include("use_mcp_tool")
+				// Contract wording: the active prompt must describe partial results,
+				// soft command waits and static visuals without misleading examples.
+				const declarations = tools ? toolJson : prompt
+				if (names.includes("read_symbol")) {
+					expect(declarations).to.include("up to 400 lines per definition")
+					expect(declarations).to.include("containing directory")
+				}
+				if (names.includes("execute_command")) {
+					expect(declarations).to.include("explicit timeout disables VS Code's default 20-second auto-proceed")
+					expect(declarations).to.include("still running has not completed")
+				}
+				if (!tools && names.includes("show_visual")) {
+					expect(prompt).to.include("<div><h3>Card title</h3><p>Card content</p></div>")
+					expect(prompt).not.to.include("<table>...</table>")
+				}
+				if (mode === "act" || mode === "debug") {
+					expect(prompt).to.include("read missing ranges before editing elsewhere")
+				}
 				expect(toolJson).not.to.include("{{CWD}}")
 				expect(toolJson).not.to.include("{{MULTI_ROOT_HINT}}")
 				expect(new Set(names).size).to.equal(names.length)
