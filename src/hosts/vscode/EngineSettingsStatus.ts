@@ -1,4 +1,16 @@
 import { managedEngineStatus, type ManagedStatus } from "@/engine/EngineManager"
+import type { EmbeddedAccessStatus } from "@/shared/WebviewMessage"
+
+/** Actual local listener state, never pairing credentials. */
+export function getEmbeddedAccessStatus(
+	starting: boolean,
+	stopping: boolean,
+	server?: { mcp: boolean; busy: boolean },
+): EmbeddedAccessStatus {
+	if (stopping) return { state: "stopping", busy: true }
+	if (server) return { state: server.mcp ? "mcp" : "browser", busy: server.busy }
+	return { state: starting ? "starting" : "closed", busy: starting }
+}
 
 type StandaloneStatus =
 	| Omit<Extract<ManagedStatus, { running: true }>, "instanceId" | "host">

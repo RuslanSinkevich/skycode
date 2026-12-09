@@ -228,6 +228,7 @@ export async function startEngineServer(options: EngineServerOptions) {
 		websocketUrl: "ws://" + authority + "/rpc",
 		token,
 		agentToken,
+		isBusy: busy,
 		async close() {
 			if (closing) return closing
 			closed = true

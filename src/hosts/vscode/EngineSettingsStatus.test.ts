@@ -1,6 +1,18 @@
 import assert from "node:assert/strict"
 import { describe, it } from "mocha"
-import { createEngineSettingsStatusReader } from "./EngineSettingsStatus"
+import { createEngineSettingsStatusReader, getEmbeddedAccessStatus } from "./EngineSettingsStatus"
+
+describe("Embedded access status", () => {
+	it("reports live MCP, browser-only and transition states without credentials", () => {
+		assert.deepEqual(getEmbeddedAccessStatus(false, false), { state: "closed", busy: false })
+		assert.deepEqual(getEmbeddedAccessStatus(true, false), { state: "starting", busy: true })
+		assert.deepEqual(getEmbeddedAccessStatus(false, true), { state: "stopping", busy: true })
+		assert.deepEqual(getEmbeddedAccessStatus(false, false, { mcp: false, busy: false }), { state: "browser", busy: false })
+		const server = { mcp: true, busy: true }
+		assert.deepEqual(getEmbeddedAccessStatus(true, false, server), { state: "mcp", busy: true })
+		assert.deepEqual(getEmbeddedAccessStatus(false, true, server), { state: "stopping", busy: true })
+	})
+})
 
 describe("Engine settings status", () => {
 	it("does not query an unavailable workspace", async () => {

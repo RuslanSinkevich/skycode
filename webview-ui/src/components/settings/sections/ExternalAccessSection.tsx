@@ -1,4 +1,4 @@
-import type { WebviewMessage } from "@shared/WebviewMessage"
+import type { EmbeddedAccessStatus, WebviewMessage } from "@shared/WebviewMessage"
 import { VSCodeButton } from "@vscode/webview-ui-toolkit/react"
 import { useEffect, useState } from "react"
 import { PLATFORM_CONFIG } from "@/config/platform.config"
@@ -8,7 +8,7 @@ type Command = NonNullable<WebviewMessage["externalAccessCommand"]>
 type Mode = NonNullable<Command["mode"]>
 type Load = { activeRequests: number; queuedRequests: number; activeEstimatedTokens: number; queuedEstimatedTokens: number; tokenBudget: number; currentLimit: number; maxLimit: number; adaptive: boolean }
 type EngineStatus = { available: boolean; embedded: true; error?: boolean; standalone?: { running: boolean; granted: boolean; managed?: boolean; busy?: boolean; busyReasons?: string[]; llmLoad?: Load } }
-type Status = { engine?: EngineStatus; running?: boolean; busy?: boolean; starting?: boolean; port?: number; mode?: string; activeMode?: Mode; preferredMode?: Mode; preferredPort?: number; autoConnect?: boolean; pairingPublished?: boolean; trusted?: boolean; delegated?: boolean; error?: boolean }
+type Status = { embeddedAccess?: EmbeddedAccessStatus; engine?: EngineStatus; running?: boolean; busy?: boolean; starting?: boolean; port?: number; mode?: string; activeMode?: Mode; preferredMode?: Mode; preferredPort?: number; autoConnect?: boolean; pairingPublished?: boolean; trusted?: boolean; delegated?: boolean; error?: boolean }
 
 function send(action: Command["action"], options?: Pick<Command, "mode" | "port" | "autoConnect">) {
 	PLATFORM_CONFIG.postMessage({ type: "externalAccessCommand", externalAccessCommand: { action, ...options } })
@@ -26,7 +26,9 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 	const port = state.running ? String(state.port ?? 0) : draftPort ?? String(state.preferredPort ?? 0)
 	const autoAllowed = mode === "trusted" || mode === "confirm"
 	const autoConnect = autoAllowed && (state.running ? state.autoConnect === true : draftAutoConnect ?? state.autoConnect ?? false)
-	const locked = state.running || state.busy || state.starting
+	const embedded = state.embeddedAccess
+	const embeddedActive = !!embedded && embedded.state !== "closed"
+	const locked = state.running || state.busy || state.starting || embeddedActive
 	const browser = typeof document !== "undefined" && document.body?.hasAttribute("data-skycode-engine")
 	useEffect(() => {
 		if (browser) return
@@ -86,6 +88,14 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 		trusted: label("Confirm access once per session. Individual tools follow your Skycode permissions.", "Подтвердите доступ один раз за сессию. Инструменты работают по вашим разрешениям Skycode."),
 		full: label("The external client can also approve terminal commands. Other approvals remain local. Commands run with your OS permissions; access must be confirmed after restart.", "Внешний клиент может подтверждать команды терминала. Остальные разрешения остаются локальными. Команды выполняются с вашими правами ОС. После перезапуска требуется подтверждение."),
 	}
+	const embeddedLabel = state.error || !embedded ? label("Status unavailable", "Статус недоступен")
+		: embedded.state === "mcp" ? label("MCP access enabled", "Доступ MCP разрешён")
+		: embedded.state === "browser" ? label("Browser access only", "Доступ только из браузера")
+		: embedded.state === "starting" ? label("Connecting…", "Подключение…")
+		: embedded.state === "stopping" ? label("Disconnecting…", "Отключение…")
+		: label("Access disabled", "Доступ закрыт")
+	const canConnectEmbedded = embedded?.state === "closed" && engine?.available && !engine.error && !state.error && !standalone?.running && !state.running && !state.starting && !state.busy
+	const canStopEmbedded = !state.error && (embedded?.state === "mcp" || embedded?.state === "browser") && !embedded.busy
 	const canManage = engine?.available && !engine.error && !state.error && standalone?.running && standalone.managed
 	return (
 		<div className="flex flex-col gap-4 p-4">
@@ -95,7 +105,20 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 				<span>{t("engine.embedded")}</span>
 			</div>
 			<section className="flex flex-col gap-3 rounded border border-[var(--vscode-panel-border)] p-3">
-				<h3 className="m-0 text-sm font-semibold">{t("engine.externalAccess")}</h3>
+				<h3 className="m-0 text-sm font-semibold">{t("engine.externalAccess")} · MCP (v2)</h3>
+				<p className="m-0 text-xs opacity-80">{label("Connect external agents to this editor. Each task requires local confirmation; tool permissions remain local.", "Подключение внешних агентов к этому редактору. Каждую задачу нужно подтвердить локально; разрешения инструментов остаются локальными.")}</p>
+				<div role="status" className="flex items-center gap-2">
+					<span aria-hidden="true" className="inline-block size-2 rounded-full" style={{ backgroundColor: state.error || !embedded ? "var(--vscode-errorForeground)" : embedded.busy ? "var(--vscode-editorWarning-foreground)" : embeddedActive ? "var(--vscode-testing-iconPassed)" : "var(--vscode-descriptionForeground)" }} />
+					<strong>{embeddedLabel}</strong>
+				</div>
+				{embedded?.busy && (embedded.state === "mcp" || embedded.state === "browser") && <p className="m-0 text-xs opacity-80">{label("Finish active tasks and close the Engine browser before disconnecting.", "Перед отключением завершите активные задачи и закройте браузер ядра.")}</p>}
+				{embeddedActive ? <VSCodeButton appearance="secondary" disabled={!canStopEmbedded} onClick={() => send("embedded-stop")}>{label("Disconnect", "Отключить")}</VSCodeButton>
+					: <VSCodeButton disabled={!canConnectEmbedded} onClick={() => send("embedded-connect")}>{label("Connect MCP", "Подключить MCP")}</VSCodeButton>}
+				{!embeddedActive && standalone?.running && <p className="m-0 text-xs opacity-80">{label("Stop the standalone Engine before connecting the editor.", "Перед подключением редактора остановите автономное ядро.")}</p>}
+			</section>
+			<details open={!!state.running || !!state.autoConnect} className="rounded border border-[var(--vscode-panel-border)] p-3">
+				<summary className="cursor-pointer text-sm font-semibold">{label("Legacy HTTP access (v1)", "Прежний HTTP-доступ (v1)")} · {accessStatus}</summary>
+				<div className="flex flex-col gap-3 pt-3">
 				<p className="m-0 text-xs opacity-80">{label("Let external clients such as ChatGPT or Codex through a local bridge use Skycode in this editor. Access is local and disabled by default.", "Разрешите внешним клиентам, например ChatGPT или Codex через локальный мост, работать со Skycode в этом редакторе. Доступ только локальный и по умолчанию закрыт.")}</p>
 				<div role="status" className="flex items-center gap-2">
 					<span aria-hidden="true" className="inline-block size-2 rounded-full" style={{ backgroundColor: state.error ? "var(--vscode-errorForeground)" : state.busy || state.starting ? "var(--vscode-editorWarning-foreground)" : state.running ? "var(--vscode-testing-iconPassed)" : "var(--vscode-descriptionForeground)" }} />
@@ -121,7 +144,8 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 					{state.running || state.autoConnect ? <VSCodeButton appearance="secondary" onClick={() => send("stop")}>{label("Revoke access", "Закрыть доступ")}</VSCodeButton>
 						: <VSCodeButton disabled={!engine || state.error || locked || !validPort} onClick={() => send("start", { mode, port: Number(port), autoConnect })}>{label("Allow connection", "Разрешить подключение")}</VSCodeButton>}
 				</div>
-			</section>
+				</div>
+			</details>
 			<section className="flex flex-col gap-3 rounded border border-[var(--vscode-panel-border)] p-3">
 				<h3 className="m-0 text-sm font-semibold">{t("engine.standalone")}</h3>
 				<p className="m-0 text-xs opacity-80">{label("Use Skycode independently, even when VS Code is closed.", "Работа Skycode независимо от редактора, даже когда VS Code закрыт.")}</p>
@@ -153,7 +177,7 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 				</div>
 			</details>
 			<details className="border-t border-[var(--vscode-panel-border)] pt-3">
-				<summary className="cursor-pointer text-sm">{label("Advanced connection settings", "Дополнительные настройки подключения")}</summary>
+				<summary className="cursor-pointer text-sm">{label("Legacy HTTP connection settings", "Настройки прежнего HTTP-подключения")}</summary>
 				<div className="flex flex-col gap-2 pt-3">
 					<label className="flex flex-col gap-1 text-sm">
 						{label("Port (0 = automatic)", "Порт (0 — автоматически)")}

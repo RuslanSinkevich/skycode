@@ -1,3 +1,5 @@
+export type EmbeddedAccessStatus = { state: "closed" | "starting" | "stopping" | "browser" | "mcp"; busy: boolean }
+
 export interface WebviewMessage {
 	type:
 		| "grpc_request"
@@ -21,7 +23,7 @@ export interface WebviewMessage {
 	}
 	// Indexing: execute command
 	indexingCommandAction?: "reindex" | "clear" | "pause" | "resume" | "clearEmbeddingCache"
-	externalAccessCommand?: { action: "status" | "start" | "stop" | "copy" | "save" | "standalone-open" | "standalone-stop"; mode?: "confirm" | "trusted" | "metadata" | "analysis" | "full"; port?: number; autoConnect?: boolean }
+	externalAccessCommand?: { action: "status" | "start" | "stop" | "copy" | "save" | "standalone-open" | "standalone-stop" | "embedded-connect" | "embedded-stop"; mode?: "confirm" | "trusted" | "metadata" | "analysis" | "full"; port?: number; autoConnect?: boolean }
 }
 
 export type GrpcRequest = {

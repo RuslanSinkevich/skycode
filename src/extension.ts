@@ -199,7 +199,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	const externalStatus = () => {
 		const status = externalAccess.status()
 		const saved = preference()
-		return { ...status, starting, mode: status.running ? connection?.mode : undefined,
+		return { ...status, starting, embeddedAccess: engineBrowserAccess.status(), mode: status.running ? connection?.mode : undefined,
 			activeMode: status.running && connection ? accessMode(connection.mode) : undefined,
 			preferredMode: saved?.mode ?? "trusted", preferredPort: saved?.port ?? 0,
 			autoConnect: saved?.autoConnect === true,
@@ -210,7 +210,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	let lastAccessState = ""
 	const updateExternalIcon = () => {
 		const state = externalStatus()
-		const icon = state.busy ? "busy" : state.running ? "on" : "off"
+		const icon = state.busy || state.embeddedAccess.busy ? "busy" : state.running || state.embeddedAccess.state === "mcp" || state.embeddedAccess.state === "browser" ? "on" : "off"
 		if (lastAccessState !== icon) {
 			lastAccessState = icon
 			void vscode.commands.executeCommand("setContext", "skycode.externalAccess.state", icon)

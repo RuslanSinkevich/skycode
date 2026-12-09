@@ -260,6 +260,12 @@ export class VscodeWebviewProvider extends WebviewProvider<vscode.ExtensionConte
 						case "save":
 							await vscode.commands.executeCommand("skycode.externalAccess.save")
 							break
+						case "embedded-connect":
+							await vscode.commands.executeCommand("skycode.engine.connect")
+							break
+						case "embedded-stop":
+							await vscode.commands.executeCommand("skycode.engine.stop")
+							break
 						case "standalone-open": {
 							const workspace = this.localEngineWorkspace()
 							if (!workspace) return

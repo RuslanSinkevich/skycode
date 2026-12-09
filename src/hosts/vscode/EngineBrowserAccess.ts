@@ -4,24 +4,44 @@ import type { Controller } from "@/core/controller"
 import { startEngineServer } from "@/engine/EngineWebSocketServer"
 import { discoverEnginePairing } from "@/engine/EnginePairing"
 import { createVscodeExternalAgent } from "@/services/external-access/VscodeExternalAgent"
+import { getEmbeddedAccessStatus } from "./EngineSettingsStatus"
 
 export function registerEngineBrowserAccess(context: vscode.ExtensionContext, controller: Controller, legacyBusy: () => boolean) {
 	let server: Awaited<ReturnType<typeof startEngineServer>> | undefined
 	let starting = false
+	let stopping: Promise<void> | undefined
 	let revision = 0
 	const root = () => {
 		const folders = vscode.workspace.workspaceFolders
 		return folders?.length === 1 && folders[0].uri.scheme === "file" ? folders[0].uri.fsPath : undefined
 	}
-	const isBusy = () => starting || !!server
+	const isBusy = () => starting || !!stopping || !!server
+	const status = () =>
+		getEmbeddedAccessStatus(starting, !!stopping, server ? { mcp: !!server.agentToken, busy: server.isBusy() } : undefined)
 	const stop = async () => {
 		revision++
+		if (stopping) return stopping
 		const previous = server
 		server = undefined
-		await previous?.close()
+		if (!previous) return
+		const closing = previous.close()
+		stopping = closing
+		try {
+			await closing
+		} finally {
+			if (stopping === closing) stopping = undefined
+		}
+	}
+	const requestStop = async () => {
+		if (starting || stopping || !server) return
+		if (server.isBusy()) {
+			void vscode.window.showWarningMessage("Finish active tasks and close the Engine browser before disconnecting.")
+			return
+		}
+		await stop()
 	}
 	const open = async (mcpOnly = false) => {
-		if (starting || legacyBusy()) {
+		if (starting || stopping || legacyBusy()) {
 			void vscode.window.showWarningMessage("Stop legacy external access before starting the Engine API.")
 			return
 		}
@@ -52,7 +72,8 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 			},
 			...(mcpOnly ? ["Connect MCP"] : ["Browser only", "Browser and MCP"]),
 		)
-		if (!selected || starting || server || legacyBusy() || !vscode.workspace.isTrusted || root() !== workspace) return
+		if (!selected || starting || stopping || server || legacyBusy() || !vscode.workspace.isTrusted || root() !== workspace)
+			return
 		const version = revision
 		starting = true
 		const valid = () => version === revision && vscode.workspace.isTrusted && root() === workspace
@@ -98,20 +119,23 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 			server = started
 			if (!mcpOnly) await vscode.env.openExternal(vscode.Uri.parse(started.url + "/#token=" + started.token))
 			if (started.agentToken) {
-				const action = await vscode.window.showInformationMessage(
-					"Skycode MCP access enabled.",
-					"Copy MCP environment",
-					"Stop",
+				void Promise.resolve(
+					vscode.window.showInformationMessage("Skycode MCP access enabled.", "Copy MCP environment", "Stop"),
 				)
-				if (server !== started) return
-				if (action === "Copy MCP environment")
-					await vscode.env.clipboard.writeText(
-						JSON.stringify({
-							SKYCODE_ENGINE_URL: started.websocketUrl,
-							SKYCODE_AGENT_TOKEN: started.agentToken,
-						}),
-					)
-				else if (action === "Stop") await stop()
+					.then(async (action) => {
+						if (server !== started) return
+						if (action === "Copy MCP environment")
+							await vscode.env.clipboard.writeText(
+								JSON.stringify({
+									SKYCODE_ENGINE_URL: started.websocketUrl,
+									SKYCODE_AGENT_TOKEN: started.agentToken,
+								}),
+							)
+						else if (action === "Stop") await requestStop()
+					})
+					.catch(() => {
+						void vscode.window.showErrorMessage("Skycode MCP action failed.")
+					})
 			}
 		} catch {
 			await stop()
@@ -123,7 +147,7 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 	context.subscriptions.push(
 		vscode.commands.registerCommand("skycode.engine.openBrowser", () => open()),
 		vscode.commands.registerCommand("skycode.engine.connect", () => open(true)),
-		vscode.commands.registerCommand("skycode.engine.stop", stop),
+		vscode.commands.registerCommand("skycode.engine.stop", requestStop),
 		vscode.workspace.onDidChangeWorkspaceFolders(() => {
 			void stop()
 		}),
@@ -133,5 +157,5 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 			},
 		},
 	)
-	return { isBusy, stop }
+	return { isBusy, stop, status }
 }
