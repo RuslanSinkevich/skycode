@@ -53,6 +53,7 @@ import { ChartCard } from "./ChartCard"
 import ContextTrimRow from "./ContextTrimRow"
 import MemoryRow from "./MemoryRow"
 import { VisualCard } from "./VisualCard"
+import { shouldShowRetryErrorDetails } from "@shared/emptyResponseRetry"
 
 const HEADER_CLASSNAMES = "flex items-center gap-2.5 mb-3"
 
@@ -614,7 +615,7 @@ export const ChatRowContent = memo(
 
 							return (
 								<div className="flex flex-col gap-2">
-									{errorMessage && (
+									{errorMessage && shouldShowRetryErrorDetails(retryInfo) && (
 										<p className="m-0 whitespace-pre-wrap text-error wrap-anywhere text-xs">{errorMessage}</p>
 									)}
 									<div className="flex flex-col bg-quote p-0 rounded-[3px] text-[12px]">

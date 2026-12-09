@@ -9,6 +9,7 @@ import { updateAutoApproveSettings } from "@/components/chat/auto-approve-menu/A
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useI18n } from "@/i18n"
 import { ButtonActionType, getButtonConfig } from "../../shared/buttonConfig"
+import { hasBackgroundCommandForSession } from "../../shared/backgroundCommandActivity"
 import type { ChatState, MessageHandlers } from "../../types/chatTypes"
 
 interface ActionButtonsProps {
@@ -40,7 +41,9 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
 	const [isProcessing, setIsProcessing] = useState(false)
 	// [SKYCODE] backgroundCommandRunning — флаг что команда уже одобрена и работает.
 	// Держим видимую панель выполнения с Cancel, чтобы UI не выглядел зависшим.
-	const { backgroundCommandRunning, autoApprovalSettings, pendingCommandExplanation } = useExtensionState()
+	const extensionState = useExtensionState()
+	const { autoApprovalSettings, pendingCommandExplanation } = extensionState
+	const backgroundCommandRunning = hasBackgroundCommandForSession(extensionState)
 
 	// Memoize last messages to avoid unnecessary recalculations
 	const [lastMessage, secondLastMessage] = useMemo(() => {

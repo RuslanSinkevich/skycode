@@ -626,9 +626,12 @@ export class Controller {
 		void this.postStateToWebview()
 	}
 
-	async cancelBackgroundCommand(): Promise<void> {
-		const didCancel = await this.activeTask?.cancelBackgroundCommand()
-		if (!didCancel) {
+	async cancelBackgroundCommand(sessionId?: string): Promise<void> {
+		const task = sessionId ? this.sessionManager.get(sessionId)?.task : this.activeTask
+		// A delayed request from another tab must not cancel or clear this command.
+		if (!task || !this.backgroundCommandRunning || this.backgroundCommandTaskId !== task.taskId) return
+		const didCancel = await task.cancelBackgroundCommand()
+		if (!didCancel && this.backgroundCommandTaskId === task.taskId) {
 			this.updateBackgroundCommandState(false)
 		}
 	}

@@ -1,10 +1,7 @@
 import { Empty, EmptyRequest } from "@shared/proto/skycode/common"
 import { Controller } from ".."
 
-export async function cancelBackgroundCommand(controller: Controller, _request: EmptyRequest): Promise<Empty> {
-	const controllerWithCancel = controller as Controller & {
-		cancelBackgroundCommand: () => Promise<void>
-	}
-	await controllerWithCancel.cancelBackgroundCommand()
+export async function cancelBackgroundCommand(controller: Controller, request: EmptyRequest): Promise<Empty> {
+	await controller.cancelBackgroundCommand(request.sessionId)
 	return Empty.create()
 }

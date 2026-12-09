@@ -28,7 +28,7 @@ const ToDoListHeader = memo<{
 	isExpanded: boolean
 }>(({ todoInfo, isExpanded }) => {
 	const { t } = useI18n()
-	const { currentTodo, currentIndex, totalCount, completedCount, progressPercentage } = todoInfo
+	const { currentTodo, totalCount, completedCount, progressPercentage } = todoInfo
 	const isCompleted = completedCount === totalCount
 
 	// Pre-compute display text
@@ -59,7 +59,7 @@ const ToDoListHeader = memo<{
 								"bg-success text-black": isCompleted,
 							},
 						)}>
-						{currentIndex}/{totalCount}
+						{completedCount}/{totalCount}
 					</span>
 					<div className="header-text text-sm font-medium break-words overflow-hidden text-ellipsis whitespace-nowrap max-w-[calc(100%-60px)]">
 						<LightMarkdown compact text={displayText} />

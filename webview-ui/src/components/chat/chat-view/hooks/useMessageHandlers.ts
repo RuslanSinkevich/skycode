@@ -5,6 +5,7 @@ import { useCallback } from "react"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { SlashServiceClient, TaskServiceClient } from "@/services/grpc-client"
 import type { ButtonActionType } from "../shared/buttonConfig"
+import { hasBackgroundCommandForSession } from "../shared/backgroundCommandActivity"
 import type { ChatState, MessageHandlers } from "../types/chatTypes"
 
 /**
@@ -12,7 +13,9 @@ import type { ChatState, MessageHandlers } from "../types/chatTypes"
  * Handles sending messages, button clicks, and task management
  */
 export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatState): MessageHandlers {
-	const { backgroundCommandRunning, currentSessionId } = useExtensionState()
+	const extensionState = useExtensionState()
+	const { currentSessionId } = extensionState
+	const backgroundCommandRunning = hasBackgroundCommandForSession(extensionState)
 	const {
 		setInputValue,
 		setSelectedImages,
@@ -242,7 +245,7 @@ export function useMessageHandlers(messages: SkycodeMessage[], chatState: ChatSt
 
 				case "cancel":
 					if (backgroundCommandRunning) {
-						await TaskServiceClient.cancelBackgroundCommand(EmptyRequest.create({}))
+						await TaskServiceClient.cancelBackgroundCommand(EmptyRequest.create({ sessionId: currentSessionId }))
 					} else {
 						await TaskServiceClient.cancelTask(EmptyRequest.create({ sessionId: currentSessionId }))
 					}

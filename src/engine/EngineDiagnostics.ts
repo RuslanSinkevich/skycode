@@ -44,7 +44,8 @@ export function classifyDiagnostic(text: string): string {
 	if (browserTransportDiagnostics.has(text)) return text
 	// A stream may end normally yet contain no usable assistant output. This is an observation,
 	// not proof that the model rather than the provider adapter caused it.
-	if (text.startsWith("Invalid API Response: The provider returned an empty or unparsable response.") ||
+	if (text.startsWith("No usable assistant response") ||
+		text.startsWith("Invalid API Response: The provider returned an empty or unparsable response.") ||
 		text === "No assistant message was received. Would you like to retry the request?") {
 		return "Response ended without usable assistant output"
 	}

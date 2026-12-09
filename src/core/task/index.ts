@@ -46,6 +46,7 @@ import { UrlContentFetcher, type UrlContentFetcherContext } from "@services/brow
 import { McpHub } from "@services/mcp/McpHub"
 import { ApiConfiguration } from "@shared/api"
 import { findLast, findLastIndex } from "@shared/array"
+import { EMPTY_RESPONSE_MESSAGE_PREFIX, planEmptyResponseRetry } from "@shared/emptyResponseRetry"
 import { SkycodeApiReqCancelReason, SkycodeApiReqInfo, SkycodeAsk, SkycodeMessage, SkycodeSay } from "@shared/ExtensionMessage"
 import { HistoryItem } from "@shared/HistoryItem"
 import { getLanguageKey, LanguageDisplay } from "@shared/Languages"
@@ -3538,11 +3539,11 @@ export class Task {
 			} else {
 				const reqId = this.getApiRequestIdSafe()
 
-				const baseErrorMessage =
-					"Invalid API Response: The provider returned an empty or unparsable response. This is a provider-side issue where the model failed to generate valid output or returned tool calls that Skycode cannot process. Retrying the request may help resolve this issue."
+				const retry = planEmptyResponseRetry(this.taskState.autoRetryAttempts)
+				const baseErrorMessage = retry.failed
+					? `${EMPTY_RESPONSE_MESSAGE_PREFIX} after ${retry.maxAttempts} attempts. Retry the request or try another model.`
+					: `${EMPTY_RESPONSE_MESSAGE_PREFIX}.`
 				const errorText = reqId ? `${baseErrorMessage} (Request ID: ${reqId})` : baseErrorMessage
-
-				await this.say("error", errorText)
 				await this.messageStateHandler.addToApiConversationHistory({
 					role: "assistant",
 					content: [
@@ -3565,40 +3566,16 @@ export class Task {
 
 				let response: SkycodeAskResponse
 
-				const noResponseErrorMessage = "No assistant message was received. Would you like to retry the request?"
-
-				if (this.taskState.autoRetryAttempts < 3) {
-					// Auto-retry enabled with max 3 attempts: automatically approve the retry
+				// Keep diagnostic retry events, but only a terminal failure requires user intervention.
+				await this.say("error_retry", JSON.stringify({ ...retry, errorMessage: errorText }))
+				if (!retry.failed) {
 					this.taskState.autoRetryAttempts++
-
-					// Calculate delay: 2s, 4s, 8s
-					const delay = 2000 * 2 ** (this.taskState.autoRetryAttempts - 1)
 					response = "yesButtonClicked"
-					await this.say(
-						"error_retry",
-						JSON.stringify({
-							attempt: this.taskState.autoRetryAttempts,
-							maxAttempts: 3,
-							delaySeconds: delay / 1000,
-							errorMessage: noResponseErrorMessage,
-						}),
-					)
-					await setTimeoutPromise(delay)
+					await setTimeoutPromise(retry.delaySeconds * 1000)
 				} else {
-					// Max retries exhausted (>= 3 attempts), ask user
-					await this.say(
-						"error_retry",
-						JSON.stringify({
-							attempt: 3,
-							maxAttempts: 3,
-							delaySeconds: 0,
-							failed: true, // Special flag to indicate retries exhausted
-							errorMessage: noResponseErrorMessage,
-						}),
-					)
 					// Clear large context to prevent context overflow
 					await this.clearLargeSessionContext()
-					const askResult = await this.ask("api_req_failed", noResponseErrorMessage)
+					const askResult = await this.ask("api_req_failed", errorText)
 					response = askResult.response
 					// Reset retry counter if user chooses to manually retry
 					if (response === "yesButtonClicked") {
