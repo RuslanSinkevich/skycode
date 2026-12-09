@@ -107,8 +107,10 @@ export const env = {
 
 /** In-memory document store for tests. Tests can add documents via _addDocument(). */
 const _documents: Map<string, { content: string; eol: EndOfLine }> = new Map()
+const _deletedDocuments = new Set<string>()
 
 export function _addDocument(fsPath: string, content: string, eol: EndOfLine = EndOfLine.LF): void {
+	_deletedDocuments.delete(fsPath.toLowerCase())
 	_documents.set(fsPath.toLowerCase(), { content, eol })
 }
 
@@ -116,8 +118,16 @@ export function _getDocumentContent(fsPath: string): string | undefined {
 	return _documents.get(fsPath.toLowerCase())?.content
 }
 
+/** Explicit deletion, distinct from resetting test fixtures. */
+export function _deleteDocument(fsPath: string): void {
+	const key = fsPath.toLowerCase()
+	_documents.delete(key)
+	_deletedDocuments.add(key)
+}
+
 export function _clearDocuments(): void {
 	_documents.clear()
+	_deletedDocuments.clear()
 }
 
 function _makeTextDocument(fsPath: string) {
@@ -173,6 +183,9 @@ export const workspace = {
 	}),
 	openTextDocument: async (uriOrPath: any) => {
 		const fsPath = typeof uriOrPath === 'string' ? uriOrPath : (uriOrPath?.fsPath ?? uriOrPath)
+		if (_deletedDocuments.has(fsPath.toLowerCase())) {
+			throw Object.assign(new Error(`File not found: ${fsPath}`), { code: 'ENOENT' })
+		}
 		// If document registered in mock store → return it.
 		// If not registered → return empty document (backward compat with old tests).
 		// HunkApplier.readFile has its own fs.existsSync fallback for real "not found" errors.

@@ -5,7 +5,7 @@ import * as path from 'path'
 import * as os from 'os'
 import { DiffSystem } from '../DiffSystem'
 import { VscodeDiffHost } from '@/hosts/vscode/VscodeDiffHost'
-import { _addDocument, _clearDocuments, _getDocumentContent, _setConfigOverride, _clearConfigOverrides } from '@/test/vscode-mock'
+import { _addDocument, _clearDocuments, _deleteDocument, _getDocumentContent, _setConfigOverride, _clearConfigOverrides } from '@/test/vscode-mock'
 import { InMemoryMemento } from '@/test/test-helpers'
 
 /**
@@ -573,33 +573,37 @@ describe('DiffSystem (integration)', () => {
     })
 
     it('should handle rejectChange for hunk on deleted file', async () => {
-      _addDocument(FILE_A, 'content\nhere')
-      const hunkId = await system.replaceLines(FILE_A, 1, ['content'], ['modified'])
+      const deletedFile = path.join(tmpDir, 'deleted.ts')
+      _addDocument(deletedFile, 'content\nhere')
+      const hunkId = await system.replaceLines(deletedFile, 1, ['content'], ['modified'])
 
-      // Simulate file deletion
-      _clearDocuments()
+      // Simulate deletion; opening the file must fail, not return an empty document.
+      _deleteDocument(deletedFile)
 
-      // Should not throw
       await system.rejectChange(hunkId)
       system.getStore().getHunk(hunkId)!.status.should.equal('rejected')
+      fs.existsSync(deletedFile).should.be.false()
+      ;(_getDocumentContent(deletedFile) === undefined).should.be.true()
     })
 
     it('should handle rejectAll with mix of existing and deleted files', async () => {
-      _addDocument(FILE_A, 'aa\nbb')
+      const deletedFile = path.join(tmpDir, 'deleted.ts')
+      _addDocument(deletedFile, 'aa\nbb')
       _addDocument(FILE_B, 'cc\ndd')
-      const h1 = await system.replaceLines(FILE_A, 1, ['aa'], ['AA'])
+      const h1 = await system.replaceLines(deletedFile, 1, ['aa'], ['AA'])
       const h2 = await system.replaceLines(FILE_B, 1, ['cc'], ['CC'])
 
-      // Delete only FILE_A
-      _clearDocuments()
-      _addDocument(FILE_B, 'CC\ndd')
+      _deleteDocument(deletedFile)
 
-      // Reject all — should handle FILE_A gracefully
       await system.rejectChange(h1)
       await system.rejectChange(h2)
 
       system.getStore().getHunk(h1)!.status.should.equal('rejected')
       system.getStore().getHunk(h2)!.status.should.equal('rejected')
+      fs.existsSync(deletedFile).should.be.false()
+      ;(_getDocumentContent(deletedFile) === undefined).should.be.true()
+      _getDocumentContent(FILE_B)!.should.containEql('cc')
+      _getDocumentContent(FILE_B)!.should.not.containEql('CC')
     })
   })
 
