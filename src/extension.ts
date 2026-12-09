@@ -164,7 +164,19 @@ export async function activate(context: vscode.ExtensionContext) {
 	}
 	const accessMode = (mode: string): AccessMode => mode === "Enable full access" ? "full" : mode === "Enable trusted agent" ? "trusted" : mode === "Enable agent" ? "confirm" : mode === "Enable analysis" ? "analysis" : "metadata"
 	let starting = false
-	const engineBrowserAccess = registerEngineBrowserAccess(context, webview.controller, () => starting || externalAccess.status().running || externalAccess.status().busy)
+	const embeddedApprovalKey = "skycode.engine.requireLaunchApproval.v1"
+	const engineBrowserAccess = registerEngineBrowserAccess(context, webview.controller, () => starting || externalAccess.status().running || externalAccess.status().busy, {
+		read: () => {
+			const root = currentRoot()
+			const saved = context.workspaceState.get<{ root: string; required: boolean }>(embeddedApprovalKey)
+			return root && saved?.root === rootKey(root) ? saved.required : undefined
+		},
+		write: (required) => {
+			const root = currentRoot()
+			if (!root || !vscode.workspace.isTrusted) return Promise.resolve()
+			return context.workspaceState.update(embeddedApprovalKey, { root: rootKey(root), required })
+		},
+	})
 	let connection: { port: number; token: string; mode: string; paired?: boolean } | undefined
 	const publishConnection = async (root: string, current: NonNullable<typeof connection>, valid: () => boolean) => {
 		// Public Skycode discovery contract, independent of any external client.

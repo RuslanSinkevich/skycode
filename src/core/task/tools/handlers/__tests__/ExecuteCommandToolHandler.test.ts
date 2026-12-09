@@ -44,7 +44,7 @@ describe("ExecuteCommandToolHandler", () => {
 	 * We control autoApprover.shouldAutoApproveTool() to simulate different settings.
 	 */
 	function createMockConfig(options: {
-		autoApproveResult: boolean | [boolean, boolean]
+		autoApproveResult: boolean | [boolean, boolean] | [boolean, boolean, boolean]
 		yoloMode?: boolean
 		commandPermissionAllowed?: boolean
 		skycodeIgnoreResult?: string | undefined
@@ -306,6 +306,23 @@ describe("ExecuteCommandToolHandler", () => {
 
 				await handler.execute(config, createBlock("sudo apt update"))
 				getAskCalled().should.be.true()
+			})
+		})
+
+		describe("executeNonDestructiveCommands enabled", () => {
+			it("runs bounded read-only commands without asking", async () => {
+				for (const command of ["curl.exe --version", "dotnet --info", "Get-Content package.json", "Get-ChildItem -Name"]) {
+					const { config, getAskCalled } = createMockConfig({ autoApproveResult: [false, false, true] })
+					await handler.execute(config, createBlock(command))
+					getAskCalled().should.be.false()
+				}
+			})
+			it("does not let built-in wildcards override a dangerous argument", async () => {
+				for (const command of ["git branch -D main", "git diff --output=out.txt", "node -e 1", "Remove-Item src", "curl.exe https://example.com", "Get-Content -Wait file", "npm version patch"]) {
+					const { config, getAskCalled } = createMockConfig({ autoApproveResult: [false, false, true] })
+					await handler.execute(config, createBlock(command))
+					getAskCalled().should.be.true()
+				}
 			})
 		})
 
@@ -635,6 +652,10 @@ describe("DEFAULT_ALLOWED_COMMAND_PATTERNS", () => {
 			"pwd",
 			"node --version",
 			"npm ls --depth 0",
+			"curl.exe --version",
+			"dotnet --list-runtimes",
+			"Get-ChildItem -Name",
+			"Get-Content -LiteralPath package.json -TotalCount 20",
 		]) {
 			should.exist(findAllowedCommandPattern(command, DEFAULT_ALLOWED_COMMAND_PATTERNS), command)
 		}
@@ -646,6 +667,10 @@ describe("DEFAULT_ALLOWED_COMMAND_PATTERNS", () => {
 			"git push --force",
 			"git reset --hard HEAD~1",
 			"git branch -D main",
+			"git diff --output=out.txt",
+			"Get-Content -Wait file",
+			"Get-ChildItem -Unknown src",
+			"curl.exe https://example.com",
 			"git checkout main",
 			"npm install lodash",
 			"npm run build",

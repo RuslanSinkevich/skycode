@@ -10,7 +10,7 @@ type Load = { activeRequests: number; queuedRequests: number; activeEstimatedTok
 type EngineStatus = { available: boolean; embedded: true; error?: boolean; standalone?: { running: boolean; granted: boolean; managed?: boolean; busy?: boolean; busyReasons?: string[]; llmLoad?: Load } }
 type Status = { embeddedAccess?: EmbeddedAccessStatus; engine?: EngineStatus; running?: boolean; busy?: boolean; starting?: boolean; port?: number; mode?: string; activeMode?: Mode; preferredMode?: Mode; preferredPort?: number; autoConnect?: boolean; pairingPublished?: boolean; trusted?: boolean; delegated?: boolean; error?: boolean }
 
-function send(action: Command["action"], options?: Pick<Command, "mode" | "port" | "autoConnect">) {
+function send(action: Command["action"], options?: Pick<Command, "mode" | "port" | "autoConnect" | "requiresLaunchApproval">) {
 	PLATFORM_CONFIG.postMessage({ type: "externalAccessCommand", externalAccessCommand: { action, ...options } })
 }
 
@@ -106,11 +106,16 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 			</div>
 			<section className="flex flex-col gap-3 rounded border border-[var(--vscode-panel-border)] p-3">
 				<h3 className="m-0 text-sm font-semibold">{t("engine.externalAccess")} · MCP (v2)</h3>
-				<p className="m-0 text-xs opacity-80">{label("Connect external agents to this editor. Each task requires local confirmation; tool permissions remain local.", "Подключение внешних агентов к этому редактору. Каждую задачу нужно подтвердить локально; разрешения инструментов остаются локальными.")}</p>
+				<p className="m-0 text-xs opacity-80">{label("Connect external agents to this editor. Paired clients can launch tasks without further confirmation by default; existing tool permissions apply.", "Подключение внешних агентов к этому редактору. По умолчанию подключённые клиенты запускают задачи без повторного подтверждения; действуют обычные разрешения инструментов.")}</p>
 				<div role="status" className="flex items-center gap-2">
 					<span aria-hidden="true" className="inline-block size-2 rounded-full" style={{ backgroundColor: state.error || !embedded ? "var(--vscode-errorForeground)" : embedded.busy ? "var(--vscode-editorWarning-foreground)" : embeddedActive ? "var(--vscode-testing-iconPassed)" : "var(--vscode-descriptionForeground)" }} />
 					<strong>{embeddedLabel}</strong>
 				</div>
+				<label className="flex items-center gap-2 text-sm">
+					<input type="checkbox" checked={embedded?.requiresLaunchApproval === true} disabled={embedded?.state !== "closed" || !!state.error} onChange={(event) => send("embedded-launch-approval", { requiresLaunchApproval: event.target.checked })} />
+					{label("Confirm each external task launch", "Подтверждать запуск каждой внешней задачи")}
+				</label>
+				{embeddedActive && <p className="m-0 text-xs opacity-80">{label("Disconnect to change the launch confirmation setting.", "Отключите MCP, чтобы изменить настройку подтверждения запуска.")}</p>}
 				{embedded?.busy && (embedded.state === "mcp" || embedded.state === "browser") && <p className="m-0 text-xs opacity-80">{label("Finish active tasks and close the Engine browser before disconnecting.", "Перед отключением завершите активные задачи и закройте браузер ядра.")}</p>}
 				{embeddedActive ? <VSCodeButton appearance="secondary" disabled={!canStopEmbedded} onClick={() => send("embedded-stop")}>{label("Disconnect", "Отключить")}</VSCodeButton>
 					: <VSCodeButton disabled={!canConnectEmbedded} onClick={() => send("embedded-connect")}>{label("Connect MCP", "Подключить MCP")}</VSCodeButton>}

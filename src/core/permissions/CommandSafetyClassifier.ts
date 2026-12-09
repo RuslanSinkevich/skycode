@@ -1,3 +1,5 @@
+import { restrictedCommandSafety } from "@shared/AllowedCommands"
+
 /**
  * CommandSafetyClassifier — classifies shell commands as "safe" (read-only) or "unsafe" (modifying).
  *
@@ -383,9 +385,12 @@ export class CommandSafetyClassifier {
 	 * Classify a single command segment (no pipes/chains).
 	 */
 	private classifySegment(segment: string): ClassificationResult {
-		// Check always-unsafe commands first
+		const restricted = restrictedCommandSafety(segment)
+		if (restricted === "safe") return { safety: "safe", reason: "restricted_read_only" }
+		// Check unsafe prefixes case-insensitively and across executable suffixes / whitespace.
+		const normalized = segment.replace(/[ \t]+/g, " ").replace(/^(\S+?)\.(?:exe|cmd|bat|ps1)(?= |$)/i, "$1").toLowerCase()
 		for (const unsafeCmd of ALWAYS_UNSAFE_COMMANDS) {
-			if (segment === unsafeCmd || segment.startsWith(unsafeCmd + " ")) {
+			if (normalized === unsafeCmd || normalized.startsWith(unsafeCmd + " ")) {
 				return {
 					safety: "unsafe",
 					reason: "always_unsafe_command",
@@ -393,6 +398,8 @@ export class CommandSafetyClassifier {
 				}
 			}
 		}
+
+		if (restricted === "unsafe") return { safety: "unsafe", reason: `restricted_invocation: ${segment}`, unsafeSegment: segment }
 
 		// Check whitelist
 		for (const safeCmd of SAFE_COMMANDS) {

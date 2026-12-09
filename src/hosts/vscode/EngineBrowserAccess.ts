@@ -4,20 +4,50 @@ import type { Controller } from "@/core/controller"
 import { startEngineServer } from "@/engine/EngineWebSocketServer"
 import { discoverEnginePairing } from "@/engine/EnginePairing"
 import { createVscodeExternalAgent } from "@/services/external-access/VscodeExternalAgent"
-import { getEmbeddedAccessStatus } from "./EngineSettingsStatus"
+import { getEmbeddedAccessStatus, requiresEmbeddedLaunchApproval } from "./EngineSettingsStatus"
 
-export function registerEngineBrowserAccess(context: vscode.ExtensionContext, controller: Controller, legacyBusy: () => boolean) {
+export function registerEngineBrowserAccess(
+	context: vscode.ExtensionContext,
+	controller: Controller,
+	legacyBusy: () => boolean,
+	launchPreference: { read: () => unknown; write: (value: boolean) => PromiseLike<void> },
+) {
 	let server: Awaited<ReturnType<typeof startEngineServer>> | undefined
 	let starting = false
 	let stopping: Promise<void> | undefined
 	let revision = 0
+	let changingPolicy = false
+	const requiresApproval = () => requiresEmbeddedLaunchApproval(launchPreference.read())
 	const root = () => {
 		const folders = vscode.workspace.workspaceFolders
 		return folders?.length === 1 && folders[0].uri.scheme === "file" ? folders[0].uri.fsPath : undefined
 	}
 	const isBusy = () => starting || !!stopping || !!server
-	const status = () =>
-		getEmbeddedAccessStatus(starting, !!stopping, server ? { mcp: !!server.agentToken, busy: server.isBusy() } : undefined)
+	const status = () => ({
+		...getEmbeddedAccessStatus(
+			starting,
+			!!stopping,
+			server ? { mcp: !!server.agentToken, busy: server.isBusy() } : undefined,
+		),
+		requiresLaunchApproval: requiresApproval(),
+	})
+	const setLaunchApproval = async (value: unknown) => {
+		if (
+			typeof value !== "boolean" ||
+			isBusy() ||
+			changingPolicy ||
+			!root() ||
+			!vscode.workspace.isTrusted ||
+			vscode.env.remoteName
+		)
+			return
+		changingPolicy = true
+		try {
+			await launchPreference.write(value)
+		} finally {
+			changingPolicy = false
+		}
+	}
 	const stop = async () => {
 		revision++
 		if (stopping) return stopping
@@ -41,7 +71,7 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 		await stop()
 	}
 	const open = async (mcpOnly = false) => {
-		if (starting || stopping || legacyBusy()) {
+		if (starting || stopping || changingPolicy || legacyBusy()) {
 			void vscode.window.showWarningMessage("Stop legacy external access before starting the Engine API.")
 			return
 		}
@@ -62,17 +92,35 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 			void vscode.window.showWarningMessage("Skycode Engine requires one trusted local workspace.")
 			return
 		}
+		const confirmLaunch = requiresApproval()
+		const launchNotice = confirmLaunch
+			? "Each task launch requires local confirmation."
+			: "Paired MCP clients can launch tasks without further confirmation. Tasks may read or edit files and execute commands under your existing Skycode settings; this is not a sandbox."
 		const selected = await vscode.window.showWarningMessage(
 			mcpOnly ? "Connect external agents to this Skycode editor?" : "Enable Skycode Engine browser access?",
 			{
 				modal: true,
 				detail: mcpOnly
-					? "Use the existing editor controller through a restricted local MCP token. Task launch and tool approvals remain local. Stop the Engine API to revoke access."
-					: "The loopback browser session can use the same controller, settings, files and tools as this window. Keep its token private. The optional MCP adapter uses a separate restricted token and requires local launch consent. Stop the Engine API to revoke access.",
+					? "Use the existing editor controller through a restricted local MCP token. " +
+						launchNotice +
+						" Tool approvals remain local. Stop the Engine API to revoke access."
+					: "The loopback browser session can use the same controller, settings, files and tools as this window. Keep its token private. The optional MCP adapter uses a separate restricted token. " +
+						launchNotice +
+						" Tool approvals remain local. Stop the Engine API to revoke access.",
 			},
 			...(mcpOnly ? ["Connect MCP"] : ["Browser only", "Browser and MCP"]),
 		)
-		if (!selected || starting || stopping || server || legacyBusy() || !vscode.workspace.isTrusted || root() !== workspace)
+		if (
+			!selected ||
+			starting ||
+			stopping ||
+			changingPolicy ||
+			server ||
+			legacyBusy() ||
+			!vscode.workspace.isTrusted ||
+			root() !== workspace ||
+			requiresApproval() !== confirmLaunch
+		)
 			return
 		const version = revision
 		starting = true
@@ -101,7 +149,7 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 									(await vscode.window.showWarningMessage(message, { modal: true, detail }, "Start task")) ===
 									"Start task",
 							},
-							true,
+							confirmLaunch,
 							false,
 							true,
 						)
@@ -110,6 +158,7 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 				controller,
 				uiDirectory: path.join(context.extensionPath, "webview-ui", "build"),
 				agentLauncher: launcher,
+				agentTrustedSession: !!launcher && !confirmLaunch,
 				agentDiscovery: launcher ? { workspace, host: "embedded" } : undefined,
 			})
 			if (!valid()) {
@@ -148,6 +197,7 @@ export function registerEngineBrowserAccess(context: vscode.ExtensionContext, co
 		vscode.commands.registerCommand("skycode.engine.openBrowser", () => open()),
 		vscode.commands.registerCommand("skycode.engine.connect", () => open(true)),
 		vscode.commands.registerCommand("skycode.engine.stop", requestStop),
+		vscode.commands.registerCommand("skycode.engine.setLaunchApproval", setLaunchApproval),
 		vscode.workspace.onDidChangeWorkspaceFolders(() => {
 			void stop()
 		}),

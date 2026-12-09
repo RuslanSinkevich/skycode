@@ -263,6 +263,14 @@ export class VscodeWebviewProvider extends WebviewProvider<vscode.ExtensionConte
 						case "embedded-connect":
 							await vscode.commands.executeCommand("skycode.engine.connect")
 							break
+						case "embedded-launch-approval":
+							if (typeof request.requiresLaunchApproval === "boolean") {
+								await vscode.commands.executeCommand(
+									"skycode.engine.setLaunchApproval",
+									request.requiresLaunchApproval,
+								)
+							}
+							break
 						case "embedded-stop":
 							await vscode.commands.executeCommand("skycode.engine.stop")
 							break

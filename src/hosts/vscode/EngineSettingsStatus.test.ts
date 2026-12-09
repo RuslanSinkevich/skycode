@@ -1,8 +1,13 @@
 import assert from "node:assert/strict"
 import { describe, it } from "mocha"
-import { createEngineSettingsStatusReader, getEmbeddedAccessStatus } from "./EngineSettingsStatus"
+import { createEngineSettingsStatusReader, getEmbeddedAccessStatus, requiresEmbeddedLaunchApproval } from "./EngineSettingsStatus"
 
 describe("Embedded access status", () => {
+	it("defaults to trusted launch only after explicit pairing and supports opt-in confirmation", () => {
+		assert.equal(requiresEmbeddedLaunchApproval(undefined), false)
+		assert.equal(requiresEmbeddedLaunchApproval(false), false)
+		assert.equal(requiresEmbeddedLaunchApproval(true), true)
+	})
 	it("reports live MCP, browser-only and transition states without credentials", () => {
 		assert.deepEqual(getEmbeddedAccessStatus(false, false), { state: "closed", busy: false })
 		assert.deepEqual(getEmbeddedAccessStatus(true, false), { state: "starting", busy: true })

@@ -1,6 +1,11 @@
 import { managedEngineStatus, type ManagedStatus } from "@/engine/EngineManager"
 import type { EmbeddedAccessStatus } from "@/shared/WebviewMessage"
 
+/** Local workspace preference; explicit pairing is still mandatory. */
+export function requiresEmbeddedLaunchApproval(value: unknown): boolean {
+	return value === true
+}
+
 /** Actual local listener state, never pairing credentials. */
 export function getEmbeddedAccessStatus(
 	starting: boolean,

@@ -185,16 +185,16 @@ describe("CommandSafetyClassifier", () => {
 				classifier.classify("npm run lint").safety.should.equal("safe")
 			})
 
-			it("should classify 'npx jest' as safe", () => {
-				classifier.classify("npx jest").safety.should.equal("safe")
+			it("should classify 'npx jest' as requiring approval", () => {
+				classifier.classify("npx jest").safety.should.equal("unsafe")
 			})
 
-			it("should classify 'npx vitest' as safe", () => {
-				classifier.classify("npx vitest").safety.should.equal("safe")
+			it("should classify 'npx vitest' as requiring approval", () => {
+				classifier.classify("npx vitest").safety.should.equal("unsafe")
 			})
 
-			it("should classify 'npx eslint src/' as safe", () => {
-				classifier.classify("npx eslint src/").safety.should.equal("safe")
+			it("should classify 'npx eslint src/' as requiring approval", () => {
+				classifier.classify("npx eslint src/").safety.should.equal("unsafe")
 			})
 		})
 
@@ -254,6 +254,19 @@ describe("CommandSafetyClassifier", () => {
 			it("should classify 'docker logs container' as safe", () => {
 				classifier.classify("docker logs container").safety.should.equal("safe")
 			})
+		})
+	})
+
+	describe("Restricted read-only and executable families", () => {
+		it("allows precise version probes and PowerShell read-only calls", () => {
+			for (const command of ["curl.exe --version", "dotnet --info", "dotnet --list-sdks", "pnpm -v", "Get-Location", "Get-ChildItem -Name", "Get-Content -LiteralPath package.json -TotalCount 20", "Test-Path src", "Resolve-Path src"]) {
+				classifier.classify(command).safety.should.equal("safe", command)
+			}
+		})
+		it("requires approval for dangerous arguments, aliases and arbitrary interpreters", () => {
+			for (const command of ["curl --version", "curl.exe https://example.com", "node -e 1", "node.exe script.js", "NPM version patch", "npm exec tool", "npm run lint --fix", "git branch -D main", "git tag v1", "git remote add origin example", "git stash", "git diff --output=out.txt", "git\tpush", "Git push", "Remove-Item src", "Set-Content file value", "Invoke-Expression test", "powershell.exe -File script.ps1", "env bash", "xargs rm", "rg --pre=tool pattern", "sort -o out.txt file.txt", "Get-Content -Wait file", "Get-ChildItem -Unknown src"]) {
+				classifier.classify(command).safety.should.equal("unsafe", command)
+			}
 		})
 	})
 
@@ -431,20 +444,20 @@ describe("CommandSafetyClassifier", () => {
 				result.reason.should.equal("unknown_command")
 			})
 
-			it("should classify 'python script.py' as unknown (not in whitelist)", () => {
-				classifier.classify("python script.py").safety.should.equal("unknown")
+			it("should classify 'python script.py' as unsafe", () => {
+				classifier.classify("python script.py").safety.should.equal("unsafe")
 			})
 
-			it("should classify 'bash script.sh' as unknown", () => {
-				classifier.classify("bash script.sh").safety.should.equal("unknown")
+			it("should classify 'bash script.sh' as unsafe", () => {
+				classifier.classify("bash script.sh").safety.should.equal("unsafe")
 			})
 
-			it("should classify 'sh -c command' as unknown", () => {
-				classifier.classify("sh -c command").safety.should.equal("unknown")
+			it("should classify 'sh -c command' as unsafe", () => {
+				classifier.classify("sh -c command").safety.should.equal("unsafe")
 			})
 
-			it("should classify 'node server.js' as unknown (not in read-only whitelist)", () => {
-				classifier.classify("node server.js").safety.should.equal("unknown")
+			it("should classify 'node server.js' as unsafe", () => {
+				classifier.classify("node server.js").safety.should.equal("unsafe")
 			})
 
 			it("should keep known-dangerous commands unsafe, not unknown", () => {
