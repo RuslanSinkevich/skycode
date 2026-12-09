@@ -208,12 +208,12 @@ export class CommandExecutor {
 			}
 		}
 
-		// 2. Cancel the current foreground process (if any)
-		if (this.currentProcess && typeof (this.currentProcess as any).terminate === "function") {
-			// Set flag so execute() knows the command was cancelled externally
+		// 2. Cancel the current foreground process (if any).
+		const foreground = this.currentProcess
+		if (foreground?.terminate) {
 			this.wasCancelledExternally = true
-			;(this.currentProcess as any).terminate()
-			this.currentProcess = null
+			await foreground.terminate()
+			if (this.currentProcess === foreground) this.currentProcess = null
 			cancelled = true
 			Logger.info("Cancelled foreground command")
 		}
@@ -246,10 +246,11 @@ export class CommandExecutor {
 	}
 
 	/**
-	 * Check if there are any active background commands.
-	 * Checks both standalone and VSCode terminal managers.
+	 * Check whether this task still owns any executing command.
+	 * Foreground processes are not registered as detached background commands yet.
 	 */
 	hasActiveBackgroundCommand(): boolean {
+		if (this.currentProcess || this.runningProcesses.size > 0) return true
 		if (this.standaloneManager.hasActiveBackgroundCommands()) {
 			return true
 		}

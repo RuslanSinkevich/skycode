@@ -1,4 +1,5 @@
 import { VSCodeCheckbox, VSCodeDropdown, VSCodeOption } from "@vscode/webview-ui-toolkit/react"
+import { updateAutoApproveSettings } from "@/components/chat/auto-approve-menu/AutoApproveSettingsAPI"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { AVAILABLE_LOCALES, type Locale, useI18n } from "@/i18n"
 import Section from "../Section"
@@ -9,7 +10,7 @@ interface GeneralSettingsSectionProps {
 }
 
 const GeneralSettingsSection = ({ renderSectionHeader }: GeneralSettingsSectionProps) => {
-	const { version, alwaysThinkInPreferredLanguage } = useExtensionState()
+	const { version, alwaysThinkInPreferredLanguage, autoApprovalSettings } = useExtensionState()
 	const { locale, setLocale, t } = useI18n()
 
 	return (
@@ -40,6 +41,22 @@ const GeneralSettingsSection = ({ renderSectionHeader }: GeneralSettingsSectionP
 					<p className="text-xs mt-[3px] text-(--vscode-descriptionForeground)">
 						{t("preferredLanguage.alwaysThinkDescription")}
 					</p>
+				</div>
+
+				<div className="mt-4">
+					{/* Notifications */}
+					<VSCodeCheckbox
+						checked={autoApprovalSettings.enableNotifications}
+						onChange={async (e: any) => {
+							const checked = e.target.checked === true
+							await updateAutoApproveSettings({
+								...autoApprovalSettings,
+								version: (autoApprovalSettings.version ?? 1) + 1,
+								enableNotifications: checked,
+							})
+						}}>
+						{t("permissions.enableNotifications")}
+					</VSCodeCheckbox>
 				</div>
 
 				{/* About */}

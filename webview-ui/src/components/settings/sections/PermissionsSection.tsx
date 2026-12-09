@@ -1,9 +1,6 @@
-import AllowedCommandsField from "../common/AllowedCommandsField"
 import { VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
 import { memo } from "react"
 import AutoApproveMenuItem from "@/components/chat/auto-approve-menu/AutoApproveMenuItem"
-import { updateAutoApproveSettings } from "@/components/chat/auto-approve-menu/AutoApproveSettingsAPI"
-import CommandApprovalModeSelector from "@/components/chat/auto-approve-menu/CommandApprovalModeSelector"
 import { FILE_ACTIONS, TOOL_ACTIONS } from "@/components/chat/auto-approve-menu/constants"
 import type { ActionMetadata } from "@/components/chat/auto-approve-menu/types"
 import { useExtensionState } from "@/context/ExtensionStateContext"
@@ -16,7 +13,7 @@ interface PermissionsSectionProps {
 	renderSectionHeader: (tabId: string) => JSX.Element | null
 }
 
-/** [SKYCODE] Тонкая линия между группами — та же, что уже отделяла уведомления. */
+/** [SKYCODE] Тонкая линия между группами разрешений. */
 const GroupSeparator = () => (
 	<div
 		className="my-2"
@@ -35,7 +32,7 @@ const GroupTitle = ({ children }: { children: string }) => (
 
 const PermissionsSection = ({ renderSectionHeader }: PermissionsSectionProps) => {
 	const { t } = useI18n()
-	const { autoApprovalSettings, yoloModeToggled } = useExtensionState()
+	const { yoloModeToggled } = useExtensionState()
 	const { isChecked, updateAction } = useAutoApproveActions()
 
 	const renderActions = (actions: ActionMetadata[]) => (
@@ -62,12 +59,6 @@ const PermissionsSection = ({ renderSectionHeader }: PermissionsSectionProps) =>
 							{t("permissions.description")}
 						</p>
 
-						{/* [SKYCODE] Команды — выбор одного уровня, а не набор галочек */}
-						<GroupTitle>{t("permissions.commandsGroup")}</GroupTitle>
-						<CommandApprovalModeSelector />
-						<AllowedCommandsField className="mt-2" />
-
-						<GroupSeparator />
 						<GroupTitle>{t("permissions.filesGroup")}</GroupTitle>
 						{renderActions(FILE_ACTIONS)}
 
@@ -75,21 +66,6 @@ const PermissionsSection = ({ renderSectionHeader }: PermissionsSectionProps) =>
 						<GroupTitle>{t("permissions.toolsGroup")}</GroupTitle>
 						{renderActions(TOOL_ACTIONS)}
 
-						<GroupSeparator />
-
-						{/* Notifications */}
-						<VSCodeCheckbox
-							checked={autoApprovalSettings.enableNotifications}
-							onChange={async (e: any) => {
-								const checked = e.target.checked === true
-								await updateAutoApproveSettings({
-									...autoApprovalSettings,
-									version: (autoApprovalSettings.version ?? 1) + 1,
-									enableNotifications: checked,
-								})
-							}}>
-							{t("permissions.enableNotifications")}
-						</VSCodeCheckbox>
 					</div>
 
 					{/* YOLO Mode */}

@@ -2,8 +2,10 @@ import AdvancedBlock from "../AdvancedBlock"
 import TerminalAdvancedBlock from "./advanced/TerminalAdvancedBlock"
 import { VSCodeDropdown, VSCodeOption } from "@vscode/webview-ui-toolkit/react"
 import React from "react"
+import CommandApprovalModeSelector from "@/components/chat/auto-approve-menu/CommandApprovalModeSelector"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useI18n } from "@/i18n"
+import AllowedCommandsField from "../common/AllowedCommandsField"
 import Section from "../Section"
 import TerminalOutputLineLimitSlider from "../TerminalOutputLineLimitSlider"
 import { updateSetting } from "../utils/settingsHandlers"
@@ -45,6 +47,11 @@ export const TerminalSettingsSection: React.FC<TerminalSettingsSectionProps> = (
 						</p>
 					</div>
 					<TerminalOutputLineLimitSlider />
+				</div>
+				<div className="p-3 mb-4 rounded-md" style={{ border: "1px solid var(--vscode-widget-border)" }}>
+					<div className="font-semibold mb-2">{t("permissions.commandsGroup")}</div>
+					<CommandApprovalModeSelector />
+					<AllowedCommandsField className="mt-3" />
 				</div>
 				<AdvancedBlock>
 					<TerminalAdvancedBlock />
