@@ -1,6 +1,6 @@
 # Engine runtime — архитектура и границы текущей реализации
 
-Срез исходников ветки feature/skycode-engine на 2026-12-08. Не описание принятого релиза. Приёмка и живые испытания — [CURRENT_WORK.md](../CURRENT_WORK.md).
+Архитектура опубликованной редакции Skycode 0.6.13 (2026-12-09). Релиз не означает завершения всех эксплуатационных испытаний. Приёмка и живые испытания — [CURRENT_WORK.md](../CURRENT_WORK.md).
 
 ## Один Core, разные хосты
 
@@ -35,12 +35,12 @@ Embedded использует контроллер открытого VS Code. S
 
 ## Два контура доступа — не смешивать
 
-- **HTTP v1:** legacy external access. Раздел Connections отправляет команды skycode.externalAccess.start/stop/status; режимы доступа и автозапуск относятся к этому контуру. См. README и фактический обработчик.
+- **HTTP v1:** legacy external access. Настройки запуска и экспорта HTTP v1 убраны из обычного меню Connections; сохранён условный блок отзыва прежнего доступа. Legacy backend и команды палитры сохранены. Для новых интеграций использовать MCP v2.
 - **Engine v2:** локальный WebSocket /rpc, отдельный browser owner token и restricted agent token. В embedded команды skycode.engine.connect, skycode.engine.openBrowser, skycode.engine.stop. В standalone локальный CLI/Manager. MCP-адаптер работает через выбранное v2 pairing.
 - v2 pairing: приватные записи external-access/v2/{workspace hash}.{host}.json; discovery предпочитает embedded, если запись существует. Недействительная запись не разрешает молчаливый обход. Живой handshake и проверка workspace/instance необходимы. Не экспортировать токены в журнал или чат.
 - Локальные полномочия, ограничения и подтверждения остаются обязательными. Это не песочница. Встроенный режим требует доверенного локального workspace, без remote host.
 
-Меню v1 и v2 сейчас не унифицированы. Статус доступа legacy API не доказывает, что MCP подключён к embedded. Это открытый UX/transport вопрос, а не завершённая интеграция.
+Статус legacy API не доказывает подключение MCP к embedded. Публичный адаптер — [Skycode Bridge](../../../packages/skycode-bridge/README.md), отдельный npm-пакет 0.1.1. Не смешивать его с личным Codex Bridge.
 
 ## Браузер и восстановление
 

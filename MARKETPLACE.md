@@ -1,6 +1,6 @@
 # Skycode AI
 
-**AI-агент для VS Code под ваши модели.** Подключается к корпоративному OpenAI-совместимому шлюзу (vLLM, LiteLLM), к локальной модели (Ollama, LM Studio) или к облачным провайдерам — GigaChat, YandexGPT, OpenRouter и другим. Без аккаунтов, регистрации и подписок: код уходит только в ту модель, которую вы подключили.
+**Локальный AI-агент под ваши модели — VS Code, браузер и MCP.** Подключается к корпоративному OpenAI-совместимому шлюзу (vLLM, LiteLLM), к локальной модели (Ollama, LM Studio) или к облачным провайдерам — GigaChat, YandexGPT, OpenRouter и другим. Без аккаунтов, регистрации и подписок: код уходит только в ту модель, которую вы подключили.
 
 *AI coding agent for VS Code that works with your own models — any OpenAI-compatible gateway, local or cloud. No accounts, no subscriptions.*
 
@@ -15,7 +15,11 @@
 - **Контекст под контролем** — кольцо показывает, сколько контекста занято и на что; длинную сессию можно сжать одной кнопкой.
 - **Голосовой ввод** — для русского модель GigaAM: текст появляется в поле ввода во время речи, расставляет пунктуацию, работает офлайн. Движок и модель (около 250 МБ) скачиваются по кнопке во вкладке «Голос» в настройках.
 - **Долговременная память** — агент сам запоминает важное о вас (для всех проектов) и о текущем проекте, только по вашим словам. Каждая запись видна в чате, её можно отменить; список и правка — во вкладке «Память».
-- **MCP** — подключение внешних инструментов по Model Context Protocol.
+- **MCP в обе стороны** — подключение внешних инструментов и делегирование задач Skycode из Claude, Codex и других локальных клиентов через [Skycode Bridge](https://www.npmjs.com/package/skycode-bridge).
+- **Skycode Engine** — браузерный интерфейс к открытому VS Code, экспериментальное автономное ядро, локальное управление и диагностика.
+- **Устойчивость** — автоматические повторы пустых ответов модели, независимые задачи и управление подтверждениями терминальных команд.
+
+[Инструкция подключения и описание релиза 0.6.13](https://github.com/RuslanSinkevich/skycode).
 
 ## Быстрый старт
 
@@ -38,4 +42,4 @@
 
 ## In English
 
-Skycode AI is a coding agent for VS Code built for smaller models: Qwen and similar ones with a context of about 100k tokens, served through any OpenAI-compatible gateway. It searches and edits code, runs commands and highlights its edits in the editor so you can accept or reject them. It also has tabs with a message queue, long-term memory, charts and Mermaid diagrams in the chat, and offline voice input. The interface is available in English and Russian; the docs are Russian first, and an English overview is in [README.en.md](https://github.com/RuslanSinkevich/skycode/blob/main/README.en.md).
+Skycode AI is a coding agent for VS Code built for smaller models: Qwen and similar ones with a context of about 100k tokens, served through any OpenAI-compatible gateway. It searches and edits code, runs commands and highlights its edits in the editor so you can accept or reject them. It also has tabs with a message queue, long-term memory, charts and Mermaid diagrams in the chat, and offline voice input. The local Engine also supports a browser UI, experimental standalone operation and delegation from external MCP clients through Skycode Bridge. The interface is available in English and Russian; the docs are Russian first, and an English overview is in [README.en.md](https://github.com/RuslanSinkevich/skycode/blob/main/README.en.md).

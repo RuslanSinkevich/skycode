@@ -2,9 +2,9 @@
 
 > Русская версия: [README.md](README.md)
 
-**An AI coding agent for VS Code that works with your own models.**
+**A local AI coding agent for your own models — VS Code, browser and MCP.**
 
-Skycode AI is a VS Code extension. It works with a corporate OpenAI-compatible gateway (vLLM, LiteLLM), local models (Ollama, LM Studio), GigaChat, YandexGPT, OpenRouter and other providers. It is built for closed corporate networks and self-hosted models. No accounts and no telemetry: requests go only to the provider you configured.
+Skycode AI is an open-source engineering agent with a VS Code extension and local Engine. It works with a corporate OpenAI-compatible gateway (vLLM, LiteLLM), local models (Ollama, LM Studio), GigaChat, YandexGPT, OpenRouter and other providers. It is built for closed corporate networks and self-hosted models. No required Skycode account or telemetry. You choose the model and connected tools.
 
 <p align="center">
   <img src="./docs/hero-demo.gif" alt="Skycode AI at work" width="900">
@@ -22,7 +22,7 @@ Skycode AI is a VS Code extension. It works with a corporate OpenAI-compatible g
 
 ## About this repository
 
-This repository holds only the Skycode AI extension, at the repository root. Skycode used to be a fork of VS Code; that code and its commit history stay in the archived repository [skycode-vscode-fork](https://github.com/RuslanSinkevich/skycode-vscode-fork). The desktop build is no longer shipped.
+This repository contains the Skycode AI extension, local Engine (`src/engine`) and MCP adapter (`packages/skycode-bridge`). Skycode used to be a fork of VS Code; that code and its commit history stay in the archived repository [skycode-vscode-fork](https://github.com/RuslanSinkevich/skycode-vscode-fork). The desktop build is no longer shipped.
 
 ## Installation
 
@@ -41,6 +41,8 @@ If you had the extension under the old ID `skycode.skycode`, task history is cop
 4. Set the model context size and write a task in the chat.
 
 ## Features
+
+Current release: **0.6.13**. [Changelog](./changelog.md) · [Engine release notes (RU/EN)](./docs/releases/0.6.12.md).
 
 ### Providers
 
@@ -84,7 +86,7 @@ Tuned for models with a context of about 100k tokens.
 - After editing a large file, only the changed parts come back, not the whole file.
 - Terminal output is cut to its head and tail.
 - The `environment_details` block is sent only for the parts that changed.
-- Automatic history compaction is on by default for all models. Default threshold: 75% of the window.
+- Automatic history compaction is on by default for all models. The threshold depends on settings and model-tier limits.
 - The context ring near the input shows usage by category and a "Compact session" («Сжать сессию») button.
 
 Details: [Context management](./docs/en/architecture/context-management.md).
@@ -93,11 +95,13 @@ Details: [Context management](./docs/en/architecture/context-management.md).
 
 - If the model repeats the same text (in the answer or in reasoning, including long short-period patterns), the response is stopped and the model gets a hint.
 - A truncated tool call (file write, edit, command) is not executed.
+- Empty or unusable provider responses are automatically retried up to twice (three total attempts).
+- Active Standard and Compact prompt profiles clarify tool contracts.
 - For Qwen models the defaults are temperature 0.6, `top_p` 0.95, `top_k` 20. Temperature 0 is replaced with 0.6.
 
 ### Interface
 
-- Tasks in tabs run in parallel (at most three model requests at the same time). The rest wait in a queue.
+- Tasks in tabs can run concurrently; model-request concurrency is limited independently. Others wait in a queue.
 - While the agent works, new messages go to a queue. `Enter` in an empty input sends the top queued message and interrupts the agent.
 - Mermaid diagrams, charts and tables (`show_chart`) and static visuals (`show_visual`) render in the chat.
 - Long lines in tables and code blocks wrap.
@@ -110,29 +114,55 @@ Details: [Context management](./docs/en/architecture/context-management.md).
 
 Connect servers over Model Context Protocol: `stdio`, SSE and Streamable HTTP. MCP tool calls require approval by default. See [MCP](./docs/en/systems/mcp.md).
 
-### External API (v1)
+## Skycode Engine and external agents
 
-> This is the separate legacy HTTP interface. The development branch also has Engine API v2 (WebSocket and MCP), with distinct authorization and discovery. See the [Engine architecture](./docs/internals/architecture/ENGINE_RUNTIME.md) (Russian). This is not a claim that v2 has been released.
+**Since 0.6.13, Skycode is a local engineering agent, not just a VS Code extension.** Claude, Codex and other MCP clients can delegate tasks to the model configured in Skycode.
 
-Skycode exposes an independent local HTTP API. Enable External Access in a trusted workspace; the API itself needs no MCP server, cloud tunnel or separate account. It is disabled by default and listens only on `127.0.0.1`.
-
-For a single local workspace folder, Skycode publishes a private JSON `{ "url": "http://127.0.0.1:PORT", "token": "..." }` at `~/.skycode/external-access/v1/<hash>.json`. `<hash>` is the lowercase hex SHA-256 of the UTF-8 absolute path (`path.resolve`, additionally `toLowerCase()` on Windows). Tokens rotate on activation. A stale receipt may remain after shutdown, so clients must check the live API. Manual export is also available. Never paste the token into chat or commit the file; restrict it to the local user. This is not isolation from other processes of that user.
-
-Send `Authorization: Bearer <token>` and `Host: 127.0.0.1:PORT` without an `Origin` header. Text POST requests use JSON `{ "prompt": "..." }`. First call `GET /health` (`protocol: 1`) and `GET /workspace`; verify matching `instanceId` and expected workspace. Operations depend on the selected mode:
-
-| Method and path | Purpose |
+| Component | Purpose |
 |---|---|
-| `GET /health`, `GET /workspace` | Capabilities and workspace |
-| `POST /agent/tasks` | Start an agent task (up to 4096 UTF-8 bytes) |
-| `GET /agent/sessions` | External sessions |
-| `POST /agent/sessions/{sessionId}/tasks` | Continue a session |
-| `GET /agent/tasks/{id}` | Status, result, pending approval |
-| `GET /agent/tasks/{id}/events` | Task events |
-| `POST /agent/tasks/{id}/cancel` | Cancel |
-| `POST /agent/tasks/{id}/approvals/{approvalId}/approve` or `/reject` | Decide an exact pending command, only with explicitly delegated approvals |
-| `POST /tasks`, `GET /tasks/{id}`, `POST /tasks/{id}/cancel` | Tool-free text analysis in analysis mode |
+| Embedded Engine | Agent inside VS Code with its editor and permissions |
+| Standalone Engine (experimental) | Separate Node.js process with browser UI and CLI/Manager |
+| Skycode Bridge | Independent MCP stdio adapter for external clients |
 
-External clients own their transport, user authorization and API adaptation (for example MCP). Automatic local API startup is separately authorized for trusted or per-task confirmation modes. Full access requires fresh local confirmation after restart. The agent uses normal tools and OS-user permissions; it is not sandboxed.
+### Connect via MCP (v2)
+
+1. Install Skycode AI and Node.js 22+ for the bridge. Open one trusted local project folder in VS Code and configure a working model.
+2. Enable MCP (v2) in Connections, or run `Skycode: Connect External Agents (MCP)` from the command palette.
+3. Configure the MCP client with the absolute path to the same project folder.
+
+Claude Code on macOS/Linux, from the project folder:
+
+```sh
+claude mcp add --transport stdio skycode -- npx -y skycode-bridge@0.1.1 --workspace "$PWD"
+```
+
+Codex on Windows, from the project folder (PowerShell):
+
+```powershell
+codex mcp add skycode -- npx -y skycode-bridge@0.1.1 --workspace "$($PWD.Path)"
+```
+
+For Claude Desktop and other clients see the [Skycode Bridge guide](./packages/skycode-bridge/README.md). No global installation is required with npx. If npx cannot be found, use an absolute executable path; Windows clients may require `cmd.exe`.
+
+First test: call `get_engine_info`, then `start_task` to analyze README without modifying files. Check status and result using `get_task`. Cancellation, continuation, session listing, explicit completed-tab closure, events, diagnostics and exact delegated command approvals are supported.
+
+[skycode-bridge 0.1.1](https://www.npmjs.com/package/skycode-bridge) is registered in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.RuslanSinkevich/skycode-bridge`. Real Claude/macOS interoperability awaits independent validation; automated stdio/mock-Engine tests passed.
+
+### Browser and standalone Engine
+
+Use `Skycode: Open Engine in Browser` to open the current local controller. Standalone Engine runs separately; session synchronization between hosts is not guaranteed. Experimental startup from a built checkout with Node.js 22+:
+
+```sh
+npm run engine:start -- "/absolute/path/to/project"
+```
+
+Open the local URL printed in the terminal. External tasks require separate authorization (`--external-agent`); persistent managed startup requires explicit local workspace authorization. See [Engine architecture](./docs/internals/architecture/ENGINE_RUNTIME.md) (Russian).
+
+### Permissions
+
+Access uses loopback and is tied to the workspace and Engine instance. Launch confirmation, automatic connection and delegation of terminal approvals are separate settings. Existing Skycode permissions still apply; this is not a sandbox. Never publish pairing credentials, tokens or URLs containing tokens. Legacy HTTP v1 was removed from the normal menu; its backend remains. Use MCP v2 for new integrations.
+
+## Memory and voice input
 
 ### Long-term memory
 
