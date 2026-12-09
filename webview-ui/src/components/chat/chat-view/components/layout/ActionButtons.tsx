@@ -112,7 +112,7 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
 	}, [lastMessage])
 
 	const rule = pendingCommand ? commandApprovalPrefix(pendingCommand) : undefined
-	const isAlreadyAllowed = !!rule && [rule, rule + " *"].every((p) => autoApprovalSettings.actions.allowedCommandPatterns?.includes(p))
+	const isAlreadyAllowed = !!rule && autoApprovalSettings.actions.allowedCommandPatterns?.includes(rule) === true
 
 	// Add the command to the allowed list and run it in one click.
 	const handleAlwaysAllow = useCallback(
@@ -128,12 +128,13 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
 						version: (autoApprovalSettings.version ?? 1) + 1,
 						actions: {
 							...autoApprovalSettings.actions,
-							allowedCommandPatterns: Array.from(new Set([...patterns, rule, rule + " *"])),
+							allowedCommandPatterns: Array.from(new Set([...patterns, rule])),
 						},
 					})
 				}
 			} catch (error) {
 				console.error("[ActionButtons] Failed to add command to the allowed list:", error)
+				return
 			}
 			await handleActionClick(action, inputValue, selectedImages, selectedFiles)
 		},
@@ -253,7 +254,7 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
 					<span className="truncate">
 						{isAlreadyAllowed ? t("button.alwaysAllowCommandAlready") : t("button.alwaysAllowCommand")}
 					</span>
-					<code className="truncate opacity-70">{rule} *</code>
+					<code className="truncate opacity-70">{rule}</code>
 				</button>
 			)}
 		</div>

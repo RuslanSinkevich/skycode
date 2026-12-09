@@ -166,15 +166,15 @@ export async function activate(context: vscode.ExtensionContext) {
 	let starting = false
 	const embeddedApprovalKey = "skycode.engine.requireLaunchApproval.v1"
 	const engineBrowserAccess = registerEngineBrowserAccess(context, webview.controller, () => starting || externalAccess.status().running || externalAccess.status().busy, {
-		read: () => {
+		read: (key) => {
 			const root = currentRoot()
-			const saved = context.workspaceState.get<{ root: string; required: boolean }>(embeddedApprovalKey)
+			const saved = context.workspaceState.get<{ root: string; required: boolean }>(key ? embeddedApprovalKey + "." + key : embeddedApprovalKey)
 			return root && saved?.root === rootKey(root) ? saved.required : undefined
 		},
-		write: (required) => {
+		write: (required, key) => {
 			const root = currentRoot()
 			if (!root || !vscode.workspace.isTrusted) return Promise.resolve()
-			return context.workspaceState.update(embeddedApprovalKey, { root: rootKey(root), required })
+			return context.workspaceState.update(key ? embeddedApprovalKey + "." + key : embeddedApprovalKey, { root: rootKey(root), required })
 		},
 	})
 	let connection: { port: number; token: string; mode: string; paired?: boolean } | undefined
@@ -409,7 +409,9 @@ export async function activate(context: vscode.ExtensionContext) {
 		vscode.workspace.onDidChangeWorkspaceFolders(stopExternalAccess),
 	)
 	const savedAccess = preference()
-	if (savedAccess?.autoConnect && vscode.workspace.isTrusted && (savedAccess.mode === "trusted" || savedAccess.mode === "confirm")) {
+	if (engineBrowserAccess.status().autoConnect && vscode.workspace.isTrusted) {
+		void engineBrowserAccess.autoStart()
+	} else if (savedAccess?.autoConnect && vscode.workspace.isTrusted && (savedAccess.mode === "trusted" || savedAccess.mode === "confirm")) {
 		void startExternalAccess(savedAccess.mode, savedAccess.port, true, true)
 	}
 

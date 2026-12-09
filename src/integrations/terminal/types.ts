@@ -324,7 +324,7 @@ export interface CommandExecutorCallbacks {
 	 */
 	updateSkycodeMessage: (index: number, updates: { commandCompleted?: boolean; text?: string }) => Promise<void>
 	/** Get skycode messages array */
-	getSkycodeMessages: () => Array<{ ask?: string; say?: string; text?: string }>
+	getSkycodeMessages: () => Array<{ ts?: number; ask?: string; say?: string; text?: string }>
 	/** Add content to user message for next API request */
 	addToUserMessageContent: (content: { type: string; text: string }) => void
 }

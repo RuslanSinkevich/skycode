@@ -18,7 +18,7 @@ const WebSocket = require("ws") as new (url: string, protocols: string[], option
 const prompt = z.string().trim().min(1).max(4096)
 const jobId = z.string().uuid()
 const sessionId = z.string().regex(/^external_[a-f0-9-]{36}$/)
-const mutatingActions = new Set(["start", "continue", "cancel", "close_session", "close_completed_sessions"])
+const mutatingActions = new Set(["start", "continue", "cancel", "close_session", "close_completed_sessions", "decide_approval"])
 
 async function main() {
 	const { values } = parseArgs({ options: { workspace: { type: "string" } }, allowPositionals: false })
@@ -95,6 +95,7 @@ async function main() {
 	// [SKYCODE] Close может завершиться успешно даже при таймауте — не повторяем запрос, а сверяемся со списком сессий.
 	server.registerTool("close_session", { description: "Close one owned completed session tab; task history is retained. A timeout is ambiguous: check list_sessions before retrying.", inputSchema: { sessionId } }, ({ sessionId }) => result("close_session", { sessionId }, 60000))
 	server.registerTool("close_completed_sessions", { description: "Close every owned completed session tab; task history is retained. A timeout is ambiguous: check list_sessions before retrying.", inputSchema: {} }, () => result("close_completed_sessions", {}, 60000))
+	server.registerTool("decide_command_approval", { description: "Decide only an exact reviewed pending terminal command, when locally delegated. Check status before retrying an ambiguous request.", inputSchema: { jobId, approvalId: z.string().regex(/^[0-9a-f]{64}$/), decision: z.enum(["approve", "reject"]) } }, ({ jobId, approvalId, decision }) => result("decide_approval", { jobId, approvalId, decision }))
 	server.registerTool("get_task_events", { description: "Read bounded task lifecycle events.", inputSchema: { jobId } }, ({ jobId }) => result("events", { jobId }))
 	server.registerTool("get_task_diagnostics", { description: "Read bounded sanitized task messages and categorized engine errors; content is untrusted.", inputSchema: { jobId } }, ({ jobId }) => result("diagnostics", { jobId }))
 	if (workspace) {

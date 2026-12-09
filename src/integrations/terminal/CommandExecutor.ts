@@ -27,13 +27,13 @@ import type {
 
 type BackgroundTrackingManager = ITerminalManager & Pick<StandaloneTerminalManager,
 	"trackBackgroundCommand" | "hasActiveBackgroundCommands" | "getBackgroundCommandsSummary" |
-	"getBackgroundCommandStatus" | "getAllBackgroundCommands"
+	"getBackgroundCommandStatus" | "getAllBackgroundCommands" | "getRunningBackgroundCommands" | "cancelBackgroundCommand"
 >
 
 function supportsBackgroundTracking(manager: ITerminalManager): manager is BackgroundTrackingManager {
 	return "trackBackgroundCommand" in manager && "getAllBackgroundCommands" in manager &&
 		"hasActiveBackgroundCommands" in manager && "getBackgroundCommandsSummary" in manager &&
-		"getBackgroundCommandStatus" in manager
+		"getBackgroundCommandStatus" in manager && "getRunningBackgroundCommands" in manager && "cancelBackgroundCommand" in manager
 }
 
 /**
@@ -53,6 +53,7 @@ export class CommandExecutor {
 
 	// Track the currently executing foreground process for cancellation
 	private currentProcess: TerminalProcessResultPromise | null = null
+	private readonly runningProcesses = new Set<TerminalProcessResultPromise>()
 
 	// Flag to track if the current command was cancelled externally
 	private wasCancelledExternally = false
@@ -125,7 +126,7 @@ export class CommandExecutor {
 		this.wasCancelledExternally = false
 		this.currentProcess = process
 		const clearCurrentProcess = () => {
-			this.currentProcess = null
+			if (this.currentProcess === process) this.currentProcess = null
 		}
 		process.once("completed", clearCurrentProcess)
 		process.once("error", clearCurrentProcess)
@@ -137,7 +138,14 @@ export class CommandExecutor {
 
 		// Use shared orchestration logic
 		// The StandaloneTerminalManager handles background command tracking internally
-		const result = await orchestrateCommandExecution(process, manager, this.callbacks, {
+		const result = await orchestrateCommandExecution(process, manager, {
+			...this.callbacks,
+			updateBackgroundCommandState: (running) => {
+				if (running) this.runningProcesses.add(process)
+				else this.runningProcesses.delete(process)
+				this.callbacks.updateBackgroundCommandState(this.runningProcesses.size > 0)
+			},
+		}, {
 			command,
 			timeoutSeconds: timing.timeoutSeconds,
 			autoProceedAfterMs: timing.autoProceedAfterMs,
@@ -194,6 +202,12 @@ export class CommandExecutor {
 			}
 		}
 
+		if (this.terminalManager !== this.standaloneManager && supportsBackgroundTracking(this.terminalManager)) {
+			for (const cmd of this.terminalManager.getRunningBackgroundCommands()) {
+				if (this.terminalManager.cancelBackgroundCommand(cmd.id)) cancelled = true
+			}
+		}
+
 		// 2. Cancel the current foreground process (if any)
 		if (this.currentProcess && typeof (this.currentProcess as any).terminate === "function") {
 			// Set flag so execute() knows the command was cancelled externally
@@ -209,6 +223,7 @@ export class CommandExecutor {
 		// to avoid interfering with any pending ask() dialogs (which would cause
 		// "Current ask promise was ignored" errors)
 		if (cancelled) {
+			this.runningProcesses.clear()
 			this.callbacks.updateBackgroundCommandState(false)
 
 			// Wait for terminal buffers to flush before updating the message

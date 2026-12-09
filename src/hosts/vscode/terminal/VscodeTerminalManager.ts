@@ -103,6 +103,8 @@ declare module "vscode" {
 
 export class VscodeTerminalManager implements ITerminalManager {
 	private terminalIds: Set<number> = new Set()
+	private readonly owner = Symbol("terminal-manager")
+	private disposed = false
 	private processes: Map<number, VscodeTerminalProcess> = new Map()
 	private disposables: vscode.Disposable[] = []
 	private shellIntegrationTimeout: number = 4000
@@ -120,7 +122,7 @@ export class VscodeTerminalManager implements ITerminalManager {
 		try {
 			disposable = (vscode.window as vscode.Window).onDidStartTerminalShellExecution?.(async (e) => {
 				// Creating a read stream here results in a more consistent output. This is most obvious when running the `date` command.
-				e?.execution?.read()
+				if (e?.terminal && this.findTerminalInfoByTerminal(e.terminal)) e.execution?.read()
 			})
 		} catch (_error) {}
 		if (disposable) {
@@ -150,7 +152,7 @@ export class VscodeTerminalManager implements ITerminalManager {
 	//Find a TerminalInfo by its VSCode Terminal instance
 	private findTerminalInfoByTerminal(terminal: vscode.Terminal): TerminalInfo | undefined {
 		const terminals = TerminalRegistry.getAllTerminals()
-		return terminals.find((t) => t.terminal === terminal)
+		return terminals.find((t) => t.terminal === terminal && t.owner === this.owner)
 	}
 
 	//Check if a terminal's CWD matches its expected pending change
@@ -173,6 +175,8 @@ export class VscodeTerminalManager implements ITerminalManager {
 		// Cast to VSCode-specific TerminalInfo for internal use
 		// Using unknown as intermediate cast due to structural differences between ITerminal and vscode.Terminal
 		const vscodeTerminalInfo = terminalInfo as unknown as TerminalInfo
+		if (this.disposed || vscodeTerminalInfo.owner !== this.owner || vscodeTerminalInfo.busy)
+			throw new Error("Terminal is not available to this task")
 		Logger.log(`[TerminalManager] Running command on terminal ${vscodeTerminalInfo.id}: "${command}"`)
 		Logger.log(`[TerminalManager] Terminal ${vscodeTerminalInfo.id} busy state before: ${vscodeTerminalInfo.busy}`)
 
@@ -186,10 +190,12 @@ export class VscodeTerminalManager implements ITerminalManager {
 		process.once("completed", () => {
 			Logger.log(`[TerminalManager] Terminal ${vscodeTerminalInfo.id} completed, setting busy to false`)
 			vscodeTerminalInfo.busy = false
+			if (this.disposed && vscodeTerminalInfo.owner === this.owner) vscodeTerminalInfo.owner = undefined
 		})
 		process.once("error", () => {
 			Logger.log(`[TerminalManager] Terminal ${vscodeTerminalInfo.id} errored, setting busy to false`)
 			vscodeTerminalInfo.busy = false
+			if (this.disposed && vscodeTerminalInfo.owner === this.owner) vscodeTerminalInfo.owner = undefined
 		})
 
 		// if shell integration is not available, remove terminal so it does not get reused as it may be running a long-running process
@@ -247,7 +253,16 @@ export class VscodeTerminalManager implements ITerminalManager {
 	}
 
 	async getOrCreateTerminal(cwd: string): Promise<ITerminalInfo> {
-		const terminals = TerminalRegistry.getAllTerminals()
+		if (this.disposed) throw new Error("Terminal manager disposed")
+		const terminals = TerminalRegistry.getAllTerminals().filter(
+			(terminal) => !terminal.owner || terminal.owner === this.owner,
+		)
+		const claim = (terminal: TerminalInfo) => {
+			if (this.disposed || (terminal.owner && terminal.owner !== this.owner))
+				throw new Error("Terminal is not available to this task")
+			terminal.owner = this.owner
+			this.terminalIds.add(terminal.id)
+		}
 		const expectedShellPath =
 			this.defaultTerminalProfile !== "default" ? getShellForProfile(this.defaultTerminalProfile) : undefined
 
@@ -275,7 +290,7 @@ export class VscodeTerminalManager implements ITerminalManager {
 		})
 		if (matchingTerminal) {
 			Logger.log(`[TerminalManager] Found matching terminal ${matchingTerminal.id} in correct cwd`)
-			this.terminalIds.add(matchingTerminal.id)
+			claim(matchingTerminal)
 			// Cast to ITerminalInfo for interface compatibility
 			return matchingTerminal as unknown as ITerminalInfo
 		}
@@ -284,6 +299,7 @@ export class VscodeTerminalManager implements ITerminalManager {
 		if (this.terminalReuseEnabled) {
 			const availableTerminal = terminals.find((t) => !t.busy && t.shellPath === expectedShellPath)
 			if (availableTerminal) {
+				claim(availableTerminal)
 				// Set up promise and tracking for CWD change
 				const cwdPromise = new Promise<void>((resolve, reject) => {
 					availableTerminal.pendingCwdChange = cwd
@@ -327,7 +343,7 @@ export class VscodeTerminalManager implements ITerminalManager {
 						}
 					}
 				}
-				this.terminalIds.add(availableTerminal.id)
+				claim(availableTerminal)
 				// Cast to ITerminalInfo for interface compatibility
 				return availableTerminal as unknown as ITerminalInfo
 			}
@@ -335,7 +351,7 @@ export class VscodeTerminalManager implements ITerminalManager {
 
 		// If all terminals are busy or don't match shell profile, create a new one with the configured shell
 		const newTerminalInfo = TerminalRegistry.createTerminal(cwd, expectedShellPath)
-		this.terminalIds.add(newTerminalInfo.id)
+		claim(newTerminalInfo)
 		// Cast to ITerminalInfo for interface compatibility
 		return newTerminalInfo as unknown as ITerminalInfo
 	}
@@ -561,7 +577,12 @@ export class VscodeTerminalManager implements ITerminalManager {
 	}
 
 	disposeAll() {
+		this.disposed = true
 		this.disposeBackgroundCommands()
+		for (const id of this.terminalIds) {
+			const terminal = TerminalRegistry.getTerminal(id)
+			if (terminal && terminal.owner === this.owner && !terminal.busy) terminal.owner = undefined
+		}
 		this.terminalIds.clear()
 		this.processes.clear()
 		this.disposables.forEach((disposable) => {
@@ -621,7 +642,7 @@ export class VscodeTerminalManager implements ITerminalManager {
 	 */
 	filterTerminals(filterFn: (terminal: TerminalInfo) => boolean): TerminalInfo[] {
 		const terminals = TerminalRegistry.getAllTerminals()
-		return terminals.filter(filterFn)
+		return terminals.filter((terminal) => (!terminal.owner || terminal.owner === this.owner) && filterFn(terminal))
 	}
 
 	/**

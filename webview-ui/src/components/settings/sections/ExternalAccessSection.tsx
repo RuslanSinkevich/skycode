@@ -10,7 +10,7 @@ type Load = { activeRequests: number; queuedRequests: number; activeEstimatedTok
 type EngineStatus = { available: boolean; embedded: true; error?: boolean; standalone?: { running: boolean; granted: boolean; managed?: boolean; busy?: boolean; busyReasons?: string[]; llmLoad?: Load } }
 type Status = { embeddedAccess?: EmbeddedAccessStatus; engine?: EngineStatus; running?: boolean; busy?: boolean; starting?: boolean; port?: number; mode?: string; activeMode?: Mode; preferredMode?: Mode; preferredPort?: number; autoConnect?: boolean; pairingPublished?: boolean; trusted?: boolean; delegated?: boolean; error?: boolean }
 
-function send(action: Command["action"], options?: Pick<Command, "mode" | "port" | "autoConnect" | "requiresLaunchApproval">) {
+function send(action: Command["action"], options?: Pick<Command, "mode" | "port" | "autoConnect" | "requiresLaunchApproval" | "delegatesApprovals">) {
 	PLATFORM_CONFIG.postMessage({ type: "externalAccessCommand", externalAccessCommand: { action, ...options } })
 }
 
@@ -115,7 +115,15 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 					<input type="checkbox" checked={embedded?.requiresLaunchApproval === true} disabled={embedded?.state !== "closed" || !!state.error} onChange={(event) => send("embedded-launch-approval", { requiresLaunchApproval: event.target.checked })} />
 					{label("Confirm each external task launch", "Подтверждать запуск каждой внешней задачи")}
 				</label>
-				{embeddedActive && <p className="m-0 text-xs opacity-80">{label("Disconnect to change the launch confirmation setting.", "Отключите MCP, чтобы изменить настройку подтверждения запуска.")}</p>}
+				<label className="flex items-center gap-2 text-sm">
+					<input type="checkbox" checked={embedded?.autoConnect === true} disabled={embedded?.state !== "closed" || !!state.error} onChange={(event) => send("embedded-auto-connect", { autoConnect: event.target.checked })} />
+					{label("Connect automatically for this workspace", "Автоматически подключать MCP для этого проекта")}
+				</label>
+				<label className="flex items-center gap-2 text-sm">
+					<input type="checkbox" checked={embedded?.delegatesApprovals === true} disabled={embedded?.state !== "closed" || !!state.error} onChange={(event) => send("embedded-delegate", { delegatesApprovals: event.target.checked })} />
+					{label("Allow the external client to confirm individual terminal commands", "Разрешить внешнему агенту подтверждать отдельные команды терминала")}
+				</label>
+				{embeddedActive && <p className="m-0 text-xs opacity-80">{label("Disconnect to change MCP permissions. Disconnect disables automatic startup.", "Отключите MCP, чтобы изменить разрешения. Отключение отменяет автоматический запуск.")}</p>}
 				{embedded?.busy && (embedded.state === "mcp" || embedded.state === "browser") && <p className="m-0 text-xs opacity-80">{label("Finish active tasks and close the Engine browser before disconnecting.", "Перед отключением завершите активные задачи и закройте браузер ядра.")}</p>}
 				{embeddedActive ? <VSCodeButton appearance="secondary" disabled={!canStopEmbedded} onClick={() => send("embedded-stop")}>{label("Disconnect", "Отключить")}</VSCodeButton>
 					: <VSCodeButton disabled={!canConnectEmbedded} onClick={() => send("embedded-connect")}>{label("Connect MCP", "Подключить MCP")}</VSCodeButton>}

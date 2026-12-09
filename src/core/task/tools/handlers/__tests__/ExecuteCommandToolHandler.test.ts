@@ -4,6 +4,7 @@ import sinon from "sinon"
 import { StateManager } from "../../../../storage/StateManager"
 import {
 	DEFAULT_ALLOWED_COMMAND_PATTERNS,
+	commandApprovalPrefix,
 	findAllowedCommandPattern,
 	getEffectiveAllowedCommandPatterns,
 	matchesCommandPattern,
@@ -594,6 +595,22 @@ describe("matchesCommandPattern", () => {
  * things that matter are: a pattern must not be talked into approving a second
  * command tacked onto the first, and the built-in list must stay boring.
  */
+describe("Remember exact command", () => {
+	it("stores the entire literal invocation without granting other arguments", () => {
+		for (const command of ["npm run build", "curl.exe --version", "node -e 1", "Test-Path src"]) {
+			const rule = commandApprovalPrefix(command)
+			should.equal(rule, command)
+			should.exist(findAllowedCommandPattern(command, [rule!]))
+			should.not.exist(findAllowedCommandPattern(command + " extra", [rule!]))
+		}
+	})
+	it("does not offer permanent approval for compound or unsupported shell syntax", () => {
+		for (const command of ["git status && git log", "git status 2>&1", "node -e \"console.log(123)\"", "echo *", "echo hi > out.txt"]) {
+			should.not.exist(commandApprovalPrefix(command))
+		}
+	})
+})
+
 describe("findAllowedCommandPattern", () => {
 	it("returns the pattern that matches", () => {
 		findAllowedCommandPattern("git status", ["ls *", "git status"])!.should.equal("git status")

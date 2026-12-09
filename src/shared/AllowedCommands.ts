@@ -211,15 +211,12 @@ function isLocalReadPath(value: string): boolean {
 		/^(?:[A-Za-z]:[\\/])?[\w. /\\-]+$/.test(literal)
 }
 
+/** Only a single literal invocation can be remembered from the approval UI.
+ * Do not generate wildcard prefixes or strip shell syntax from the saved command.
+ */
 export function commandApprovalPrefix(command: string): string | undefined {
-	const simple = simpleCommand(command)
-	if (!simple) return undefined
-	const [program, sub, script] = simple.split(/[ \t]+/)
-	if (/^(test-path|pwd)$/i.test(program)) return program
-	if (program === "npm" && sub === "run" && script && /^[\w][\w:.-]*$/.test(script)) {
-		return [program, sub, script].join(" ")
-	}
-	return undefined
+	const exact = command.trim()
+	return simpleCommand(exact) === exact ? exact : undefined
 }
 
 /**

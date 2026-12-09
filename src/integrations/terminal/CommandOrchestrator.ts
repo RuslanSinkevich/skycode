@@ -58,6 +58,8 @@ export async function orchestrateCommandExecution(
 	// Track command execution state (для UI индикации "идёт команда" и Cancel кнопки)
 	callbacks.updateBackgroundCommandState(true)
 
+	const initialMessages = callbacks.getSkycodeMessages()
+	const commandTs = initialMessages[findLastIndex(initialMessages, (m) => m.ask === "command" || m.say === "command")]?.ts
 	let didClearCommandState = false
 	const clearCommandState = async () => {
 		if (didClearCommandState) {
@@ -68,7 +70,7 @@ export async function orchestrateCommandExecution(
 
 		// Mark the command message as completed
 		const skycodeMessages = callbacks.getSkycodeMessages()
-		const lastCommandIndex = findLastIndex(skycodeMessages, (m) => m.ask === "command" || m.say === "command")
+		const lastCommandIndex = commandTs === undefined ? -1 : findLastIndex(skycodeMessages, (m) => m.ts === commandTs && (m.ask === "command" || m.say === "command"))
 		if (lastCommandIndex !== -1) {
 			await callbacks.updateSkycodeMessage(lastCommandIndex, {
 				commandCompleted: true,

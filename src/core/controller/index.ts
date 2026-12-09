@@ -90,8 +90,7 @@ export class Controller {
 
 	// NEW: Add workspace manager (optional initially)
 	private workspaceManager?: WorkspaceRootManager
-	private backgroundCommandRunning = false
-	private backgroundCommandTaskId?: string
+	private readonly backgroundCommandTaskIds = new Set<string>()
 
 	// Задачи, для которых отмена уже идёт (защита от повторных кликов); по задаче, не общий флаг
 	private readonly cancelInProgress = new Set<string>()
@@ -475,10 +474,7 @@ export class Controller {
 		this.cancelInProgress.add(cancelledTaskId)
 
 		try {
-			// Фоновая команда одна на контроллер и привязана к активной задаче: сбрасываем, если это она
-			if (this.backgroundCommandTaskId === undefined || this.backgroundCommandTaskId === cancelledTaskId) {
-				this.updateBackgroundCommandState(false)
-			}
+			this.updateBackgroundCommandState(false, cancelledTaskId)
 
 			try {
 				await taskToCancel.abortTask()
@@ -581,7 +577,7 @@ export class Controller {
 		}
 		this.cancelInProgress.add(taskId)
 		try {
-			if (this.backgroundCommandTaskId === taskId) this.updateBackgroundCommandState(false)
+			this.updateBackgroundCommandState(false, taskId)
 			await expectedTask.abortTask()
 			// [SKYCODE] TaskCancel hook мог показать resume ask — снимаем и его.
 			expectedTask.approvalGate.rejectAll("External session closed")
@@ -617,23 +613,21 @@ export class Controller {
 	}
 
 	updateBackgroundCommandState(running: boolean, taskId?: string) {
-		const nextTaskId = running ? taskId : undefined
-		if (this.backgroundCommandRunning === running && this.backgroundCommandTaskId === nextTaskId) {
+		if (!taskId) return
+		if (running) {
+			if (this.backgroundCommandTaskIds.has(taskId)) return
+			this.backgroundCommandTaskIds.add(taskId)
+		} else if (!this.backgroundCommandTaskIds.delete(taskId)) {
 			return
 		}
-		this.backgroundCommandRunning = running
-		this.backgroundCommandTaskId = nextTaskId
 		void this.postStateToWebview()
 	}
 
 	async cancelBackgroundCommand(sessionId?: string): Promise<void> {
 		const task = sessionId ? this.sessionManager.get(sessionId)?.task : this.activeTask
-		// A delayed request from another tab must not cancel or clear this command.
-		if (!task || !this.backgroundCommandRunning || this.backgroundCommandTaskId !== task.taskId) return
+		if (!task || !this.backgroundCommandTaskIds.has(task.taskId)) return
 		const didCancel = await task.cancelBackgroundCommand()
-		if (!didCancel && this.backgroundCommandTaskId === task.taskId) {
-			this.updateBackgroundCommandState(false)
-		}
+		if (!didCancel) this.updateBackgroundCommandState(false, task.taskId)
 	}
 
 	async handleMcpOAuthCallback(serverHash: string, code: string, state: string | null) {
@@ -1139,8 +1133,9 @@ export class Controller {
 			taskHistory: processedTaskHistory,
 			favoritedModelIds,
 			autoCondenseThreshold,
-			backgroundCommandRunning: this.backgroundCommandRunning,
-			backgroundCommandTaskId: this.backgroundCommandTaskId,
+			backgroundCommandRunning: !!snapshotTask && this.backgroundCommandTaskIds.has(snapshotTask.taskId),
+			backgroundCommandTaskId:
+				snapshotTask && this.backgroundCommandTaskIds.has(snapshotTask.taskId) ? snapshotTask.taskId : undefined,
 			// NEW: Add workspace information
 			workspaceRoots: this.workspaceManager?.getRoots() ?? [],
 			primaryRootIndex: this.workspaceManager?.getPrimaryIndex() ?? 0,
@@ -1373,7 +1368,7 @@ export class Controller {
 	 */
 	getBusyReasons(): string[] {
 		const reasons = new Set<string>()
-		if (this.backgroundCommandRunning) {
+		if (this.backgroundCommandTaskIds.size > 0) {
 			reasons.add("background-command")
 		}
 		if (this.cancelInProgress.size > 0) {

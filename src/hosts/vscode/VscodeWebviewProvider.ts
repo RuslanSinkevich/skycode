@@ -271,6 +271,16 @@ export class VscodeWebviewProvider extends WebviewProvider<vscode.ExtensionConte
 								)
 							}
 							break
+						case "embedded-auto-connect":
+							if (typeof request.autoConnect === "boolean") {
+								await vscode.commands.executeCommand("skycode.engine.setAutoConnect", request.autoConnect)
+							}
+							break
+						case "embedded-delegate":
+							if (typeof request.delegatesApprovals === "boolean") {
+								await vscode.commands.executeCommand("skycode.engine.setDelegation", request.delegatesApprovals)
+							}
+							break
 						case "embedded-stop":
 							await vscode.commands.executeCommand("skycode.engine.stop")
 							break

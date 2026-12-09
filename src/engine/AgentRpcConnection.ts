@@ -7,14 +7,16 @@ const prompt = z.string().trim().min(1).max(4096)
 const request = z.object({
 	type: z.literal("agent_request"),
 	id: z.string().uuid(),
-	action: z.enum(["start", "status", "cancel", "continue", "sessions", "events", "info", "diagnostics", "close_session", "close_completed_sessions"]),
+	action: z.enum(["start", "status", "cancel", "continue", "sessions", "events", "info", "diagnostics", "close_session", "close_completed_sessions", "decide_approval"]),
 	prompt: prompt.optional(),
 	jobId: jobId.optional(),
 	sessionId: sessionId.optional(),
+	approvalId: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+	decision: z.enum(["approve", "reject"]).optional(),
 }).strict()
 
-/** Restricted external task protocol; does not expose the owner ProtoBus or approve commands. */
-export async function dispatchAgentRequest(tasks: ExternalAgentTasks, value: unknown, info?: { workspace: string; host: "standalone" | "embedded"; instanceId: string; diagnostics?: boolean; trustedSession?: boolean }, getLogs?: (since: number, until: number) => unknown) {
+/** Restricted external task protocol; approvals require an explicit local grant. */
+export async function dispatchAgentRequest(tasks: ExternalAgentTasks, value: unknown, info?: { workspace: string; host: "standalone" | "embedded"; instanceId: string; diagnostics?: boolean; trustedSession?: boolean; delegatedApprovals?: boolean }, getLogs?: (since: number, until: number) => unknown) {
 	const parsed = request.safeParse(value)
 	if (!parsed.success) return { type: "agent_response", error: "Invalid agent request" }
 	const input = parsed.data
@@ -42,6 +44,17 @@ export async function dispatchAgentRequest(tasks: ExternalAgentTasks, value: unk
 			case "cancel":
 				if (input.jobId) result = tasks.cancel(input.jobId)
 				break
+			case "decide_approval": {
+				if (!info?.delegatedApprovals || !input.jobId || !input.approvalId || !input.decision)
+					throw new Error("Delegated command approval is not enabled")
+				const approval = tasks.get(input.jobId)?.approval
+				if (!approval || approval.type !== "command" || approval.requiredApprover !== "external_controller" ||
+					!approval.canApprove || approval.id !== input.approvalId || !approval.detail ||
+					!tasks.decideApproval(input.jobId, input.approvalId, input.decision))
+					throw new Error("Approval is not pending or not delegated")
+				result = tasks.get(input.jobId)
+				break
+			}
 			case "sessions":
 				result = tasks.listSessions()
 				break

@@ -7,6 +7,8 @@ export interface TerminalInfo {
 	id: number
 	shellPath?: string
 	lastActive: number
+	/** A terminal can be leased by only one live task manager. */
+	owner?: symbol
 	pendingCwdChange?: string
 	cwdResolved?: {
 		resolve: () => void
