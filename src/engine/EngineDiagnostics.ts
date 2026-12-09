@@ -25,8 +25,23 @@ function classifyRipgrepFailure(text: string): string | undefined {
 	return "Search failed (ripgrep error)"
 }
 
+export const BROWSER_TRANSPORT_DIAGNOSTICS = [
+	"Browser WebSocket: server rejected slow client",
+	"Browser WebSocket: server rejected binary frame",
+	"Browser WebSocket: server rejected invalid JSON",
+	"Browser WebSocket: server RPC failed",
+	"Browser WebSocket: server shutting down",
+	"Browser WebSocket: inbound payload too large",
+	"Browser WebSocket: socket error",
+	"Browser WebSocket: abnormal closure",
+	"Browser WebSocket: peer protocol closure",
+	"Browser WebSocket: other closure",
+] as const
+const browserTransportDiagnostics = new Set<string>(BROWSER_TRANSPORT_DIAGNOSTICS)
+
 /** Never export raw provider errors, tool payloads, file contents or request bodies. */
 export function classifyDiagnostic(text: string): string {
+	if (browserTransportDiagnostics.has(text)) return text
 	// A stream may end normally yet contain no usable assistant output. This is an observation,
 	// not proof that the model rather than the provider adapter caused it.
 	if (text.startsWith("Invalid API Response: The provider returned an empty or unparsable response.") ||

@@ -2,7 +2,7 @@
 
 # Architecture Overview
 
-Skycode AI is a VS Code extension (`skycode.skycode-ai`). The extension has three parts:
+Skycode AI is a VS Code extension (`skycode.skycode-ai`). The development branch also implements a local standalone Engine with a browser UI and MCP adapter. This does not mean the standalone mode has been accepted or released. See [Engine architecture and status (Russian)](../../internals/architecture/ENGINE_RUNTIME.md). The overview below mainly describes the VS Code host, which has three parts:
 
 - **Extension (Node.js)**: agent loop, tool execution, model providers, the change review system, MCP.
 - **Webview UI (React)**: chat, settings, history, tabs.

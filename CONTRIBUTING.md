@@ -2,6 +2,10 @@
 
 Skycode is the VS Code extension "Skycode AI" (`skycode.skycode-ai`). Its code is at the root of this repository.
 
+## Engineering continuity
+
+Before resuming development, changing architecture or planning a new stage, read the [engineering policy](./docs/internals/ENGINEERING_POLICY.md), [current work](./docs/internals/CURRENT_WORK.md) and relevant entries of the [decision log](./docs/internals/DECISION_LOG.md) (Russian). Verify Git and live runtime state instead of relying on chat memory. Record meaningful engineering actions, tests and unresolved risks. The product owner retains final authority; the technical lead must challenge unsupported changes to the agreed strategy. See the [documentation index](./docs/README.md).
+
 ## Setup
 
 You need Node.js 22 or newer (the version CI uses) and npm. To try your changes you need VS Code 1.90 or newer.

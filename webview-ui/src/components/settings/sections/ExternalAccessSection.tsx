@@ -30,8 +30,10 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 	const browser = typeof document !== "undefined" && document.body?.hasAttribute("data-skycode-engine")
 	useEffect(() => {
 		if (browser) return
+		let lastResponse = Date.now()
 		const receive = (event: MessageEvent) => {
 			if (event.data?.type === "externalAccessState" && event.data.state) {
+				lastResponse = Date.now()
 				setState(event.data.state)
 				if (event.data.state.running) {
 					setMode(undefined)
@@ -42,7 +44,10 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 		}
 		window.addEventListener("message", receive)
 		send("status")
-		const timer = setInterval(() => send("status"), 1500)
+		const timer = setInterval(() => {
+			if (Date.now() - lastResponse > 6000) setState(previous => previous.error ? previous : { ...previous, error: true })
+			send("status")
+		}, 1500)
 		return () => {
 			window.removeEventListener("message", receive)
 			clearInterval(timer)
@@ -54,6 +59,9 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 	const number = (value: number) => value.toLocaleString(locale)
 	const knownReasons = new Set(["external-agent", "owner-client", "background-command", "cancelling", "materializing", "tab-running", "tab-queued", "tab-awaiting"])
 	const reasons = standalone?.busyReasons?.filter(reason => knownReasons.has(reason)) ?? []
+	// An open owner browser blocks shutdown, but is not an active engineering task.
+	const browserOpen = reasons.includes("owner-client")
+	const taskBusy = !!standalone?.busy && (!browserOpen || reasons.some(reason => reason !== "owner-client") || !!load?.activeRequests || !!load?.queuedRequests)
 	const validPort = /^\d{1,5}$/.test(port) && Number(port) <= 65535
 	const controlClass = "w-full rounded border border-[var(--vscode-input-border)] bg-[var(--vscode-input-background)] text-[var(--vscode-input-foreground)] p-2"
 	if (browser) return (
@@ -62,76 +70,101 @@ export default function ExternalAccessSection({ renderSectionHeader }: { renderS
 			<p className="m-0 text-sm opacity-80">{t("engine.browserNotice")}</p>
 		</div>
 	)
+	const accessStatus = state.error ? label("Status unavailable", "Статус недоступен")
+		: state.starting ? label("Enabling access…", "Разрешаем доступ…")
+		: state.busy ? label("Task running", "Выполняется задача")
+		: state.running ? label("Access enabled", "Доступ разрешён")
+		: !engine ? t("engine.loading") : label("Access disabled", "Доступ закрыт")
+	const standaloneStatus = engine?.error || state.error ? t("engine.statusError")
+		: !engine ? t("engine.loading") : !engine.available ? t("engine.unavailable")
+		: !standalone ? t("engine.statusError") : !standalone.running ? t("engine.stopped")
+		: taskBusy ? t("engine.busy") : browserOpen ? label("Running · Idle (browser open)", "Запущен · Свободен (браузер открыт)") : t("engine.idle")
+	const descriptions: Record<Mode, string> = {
+		metadata: label("The client can inspect connection and workspace metadata only.", "Клиенту доступны только сведения о подключении и проекте."),
+		analysis: label("The client can analyze text without launching engineering tasks.", "Клиент может анализировать текст без запуска инженерных задач."),
+		confirm: label("Confirm each new agent task locally. Skycode tool permissions still apply.", "Каждую новую задачу нужно подтвердить в Skycode. Разрешения инструментов сохраняются."),
+		trusted: label("Confirm access once per session. Individual tools follow your Skycode permissions.", "Подтвердите доступ один раз за сессию. Инструменты работают по вашим разрешениям Skycode."),
+		full: label("The external client can also approve terminal commands. Other approvals remain local. Commands run with your OS permissions; access must be confirmed after restart.", "Внешний клиент может подтверждать команды терминала. Остальные разрешения остаются локальными. Команды выполняются с вашими правами ОС. После перезапуска требуется подтверждение."),
+	}
+	const canManage = engine?.available && !engine.error && !state.error && standalone?.running && standalone.managed
 	return (
 		<div className="flex flex-col gap-4 p-4">
 			{renderSectionHeader("external-access")}
-			{<div className="flex flex-col gap-3 rounded border border-[var(--vscode-panel-border)] p-3">
-				<div className="flex flex-col gap-1">
-					<strong>{t("engine.embedded")}</strong>
-					<span className="text-xs opacity-80">{t("engine.embeddedDescription")}</span>
+			<div className="flex items-center gap-2 text-sm">
+				<span aria-hidden="true" className="inline-block size-2 rounded-full" style={{ backgroundColor: "var(--vscode-testing-iconPassed)" }} />
+				<span>{t("engine.embedded")}</span>
+			</div>
+			<section className="flex flex-col gap-3 rounded border border-[var(--vscode-panel-border)] p-3">
+				<h3 className="m-0 text-sm font-semibold">{t("engine.externalAccess")}</h3>
+				<p className="m-0 text-xs opacity-80">{label("Let external clients such as ChatGPT or Codex through a local bridge use Skycode in this editor. Access is local and disabled by default.", "Разрешите внешним клиентам, например ChatGPT или Codex через локальный мост, работать со Skycode в этом редакторе. Доступ только локальный и по умолчанию закрыт.")}</p>
+				<div role="status" className="flex items-center gap-2">
+					<span aria-hidden="true" className="inline-block size-2 rounded-full" style={{ backgroundColor: state.error ? "var(--vscode-errorForeground)" : state.busy || state.starting ? "var(--vscode-editorWarning-foreground)" : state.running ? "var(--vscode-testing-iconPassed)" : "var(--vscode-descriptionForeground)" }} />
+					<strong>{accessStatus}</strong>
 				</div>
-				<div className="border-t border-[var(--vscode-panel-border)] pt-3 flex flex-col gap-2">
-					<strong>{t("engine.standalone")}</strong>
-					<div role="status" className="flex items-center gap-2">
-						<span aria-hidden="true" className="inline-block size-2 rounded-full" style={{ backgroundColor: engine?.error || state.error ? "var(--vscode-errorForeground)" : standalone?.busy ? "var(--vscode-editorWarning-foreground)" : standalone?.running ? "var(--vscode-testing-iconPassed)" : "var(--vscode-descriptionForeground)" }} />
-						<span>{state.error || engine?.error ? t("engine.statusError") : !engine ? t("engine.loading") : !engine.available ? t("engine.unavailable") : !standalone ? t("engine.statusError") : !standalone.running ? t("engine.stopped") : standalone.busy ? t("engine.busy") : t("engine.idle")}</span>
-					</div>
-					{standalone?.running && <span className="text-xs opacity-80">{t(standalone.managed ? "engine.managed" : "engine.manual")}</span>}
+				{state.running && !state.pairingPublished && <p className="m-0 text-xs opacity-80">{label("Manual pairing may be needed. See connection settings below.", "Может потребоваться ручное подключение. См. настройки подключения ниже.")}</p>}
+				<label className="flex flex-col gap-1 text-sm">
+					{label("External agent permissions", "Права внешнего агента")}
+					<select className={controlClass} disabled={locked} value={mode} onChange={(event) => setMode(event.target.value as Mode)}>
+						<option value="metadata">{label("Connection information only", "Только сведения о подключении")}</option>
+						<option value="analysis">{label("Text analysis only", "Только анализ текста")}</option>
+						<option value="confirm">{label("Confirm each task", "Работа с подтверждением задач")}</option>
+						<option value="trusted">{label("Trusted agent session", "Доверенная работа агента")}</option>
+						<option value="full">{label("Agent with command approvals", "Работа агента и разрешение команд")}</option>
+					</select>
+				</label>
+				<p className="m-0 text-xs" style={mode === "full" ? { color: "var(--vscode-editorWarning-foreground)" } : undefined}>{descriptions[mode]}</p>
+				{autoAllowed && <label className="flex items-center gap-2 text-sm">
+					<input type="checkbox" checked={autoConnect} disabled={locked} onChange={(event) => setAutoConnect(event.target.checked)} />
+					{label("Allow access when opening this project", "Разрешать доступ при открытии проекта")}
+				</label>}
+				<div className="flex flex-wrap gap-2">
+					{state.running || state.autoConnect ? <VSCodeButton appearance="secondary" onClick={() => send("stop")}>{label("Revoke access", "Закрыть доступ")}</VSCodeButton>
+						: <VSCodeButton disabled={!engine || state.error || locked || !validPort} onClick={() => send("start", { mode, port: Number(port), autoConnect })}>{label("Allow connection", "Разрешить подключение")}</VSCodeButton>}
+				</div>
+			</section>
+			<section className="flex flex-col gap-3 rounded border border-[var(--vscode-panel-border)] p-3">
+				<h3 className="m-0 text-sm font-semibold">{t("engine.standalone")}</h3>
+				<p className="m-0 text-xs opacity-80">{label("Use Skycode independently, even when VS Code is closed.", "Работа Skycode независимо от редактора, даже когда VS Code закрыт.")}</p>
+				<div role="status" className="flex items-center gap-2">
+					<span aria-hidden="true" className="inline-block size-2 rounded-full" style={{ backgroundColor: engine?.error || state.error ? "var(--vscode-errorForeground)" : taskBusy ? "var(--vscode-editorWarning-foreground)" : standalone?.running ? "var(--vscode-testing-iconPassed)" : "var(--vscode-descriptionForeground)" }} />
+					<strong>{standaloneStatus}</strong>
+				</div>
+				{standalone?.running && <span className="text-xs opacity-80">{t(standalone.managed ? "engine.managed" : "engine.manual")}</span>}
+				{standalone?.running && <div className="flex flex-wrap gap-2">
+					<VSCodeButton disabled={!canManage} onClick={() => send("standalone-open")}>{label("Open", "Открыть")}</VSCodeButton>
+					<VSCodeButton appearance="secondary" disabled={!canManage || standalone.busy} onClick={() => send("standalone-stop")}>{label("Stop", "Остановить")}</VSCodeButton>
+				</div>}
+				{browserOpen && !taskBusy && !state.error && <p className="m-0 text-xs opacity-80">{label("Close the Engine browser tab before stopping it.", "Чтобы остановить ядро, закройте его вкладку в браузере.")}</p>}
+				{standalone && (!standalone.running || !standalone.managed) && <p className="m-0 text-xs opacity-80">{label("Use the local Engine Manager to launch or manage the independent engine.", "Для запуска и управления используйте локальный Engine Manager.")}</p>}
+			</section>
+			<details className="border-t border-[var(--vscode-panel-border)] pt-3">
+				<summary className="cursor-pointer text-sm">{label("Diagnostics", "Диагностика")}</summary>
+				<div className="flex flex-col gap-2 pt-3">
 					{reasons.length > 0 && <p className="m-0 text-xs opacity-80">{reasons.map(reason => t("engine.reason." + reason)).join(", ")}</p>}
-					{standalone?.running && (load ? <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">
+					{load ? <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">
 						<dt>{t("engine.activeRequests")}</dt><dd className="m-0 text-right">{number(load.activeRequests)}</dd>
 						<dt>{t("engine.queuedRequests")}</dt><dd className="m-0 text-right">{number(load.queuedRequests)}</dd>
 						<dt>{t("engine.limit")}</dt><dd className="m-0 text-right">{number(load.currentLimit)} / {number(load.maxLimit)}</dd>
 						<dt>{t("engine.activeTokens")}</dt><dd className="m-0 text-right">{number(load.activeEstimatedTokens)} / {number(load.tokenBudget)}</dd>
 						<dt>{t("engine.queuedTokens")}</dt><dd className="m-0 text-right">{number(load.queuedEstimatedTokens)}</dd>
 						<dt>{t("engine.adaptive")}</dt><dd className="m-0 text-right">{t(load.adaptive ? "engine.enabled" : "engine.disabled")}</dd>
-					</dl> : <span className="text-xs opacity-80">{t("engine.metricsUnavailable")}</span>)}
-					<p className="m-0 text-xs opacity-80">{t("engine.independent")}</p>
+					</dl> : <span className="text-xs opacity-80">{t("engine.metricsUnavailable")}</span>}
+					<p className="m-0 text-xs opacity-80">{label("These metrics refer to the standalone engine, not the editor session.", "Эти показатели относятся к автономному ядру, а не к сессии редактора.")}</p>
 				</div>
-			</div>}
-			<h3 className="m-0 text-sm font-semibold">{t("engine.externalAccess")}</h3>
-			<p className="m-0 text-sm opacity-80">{label("Allow a paired external client to control visible Skycode sessions. Off by default. The server only listens on the local computer.", "Разрешите сопряжённому внешнему клиенту управлять видимыми сессиями Skycode. По умолчанию выключено. Сервер доступен только на локальном компьютере.")}</p>
-			<div className="flex flex-col gap-2 rounded border border-[var(--vscode-panel-border)] p-3">
-				<div className="flex items-center gap-2">
-					<span aria-hidden="true" className="inline-block size-2 rounded-full" style={{ backgroundColor: state.error ? "var(--vscode-errorForeground)" : state.busy ? "var(--vscode-editorWarning-foreground)" : state.running ? "var(--vscode-testing-iconPassed)" : "var(--vscode-descriptionForeground)" }} />
-					<strong>{state.error ? label("Status unavailable", "Статус недоступен") : state.starting ? label("Connecting", "Подключение") : state.busy ? label("Busy", "Выполняется задача") : state.running ? label("Local server enabled", "Локальный сервер включён") : label("Disabled", "Выключено")}</strong>
-				</div>
-				{state.running && <div className="text-xs opacity-80">{state.pairingPublished ? label("Local API discovery details published. Authorized local clients can find this workspace.", "Данные локального API опубликованы. Авторизованные локальные клиенты могут найти проект.") : label("Manual pairing may be needed.", "Может потребоваться ручное сопряжение.")}</div>}
-			</div>
-			<label className="flex flex-col gap-1 text-sm">
-				{label("Access mode", "Режим доступа")}
-				<select className={controlClass} disabled={locked} value={mode} onChange={(event) => setMode(event.target.value as Mode)}>
-					<option value="metadata">{label("Metadata only", "Только метаданные")}</option>
-					<option value="analysis">{label("Text analysis only", "Только анализ текста")}</option>
-					<option value="confirm">{label("Confirm each agent task", "Подтверждать каждую задачу")}</option>
-					<option value="trusted">{label("Trusted session", "Доверенная сессия")}</option>
-					<option value="full">{label("Full access (commands)", "Полный доступ (команды)")}</option>
-				</select>
-			</label>
-			<p className="m-0 text-xs opacity-80">{label("Trusted mode requires a one-time local confirmation. Normal Skycode tool permissions still apply; this is not a sandbox.", "Доверенный режим требует однократного локального подтверждения. Обычные разрешения инструментов Skycode сохраняются; это не песочница.")}</p>
-			{mode === "full" && <p className="m-0 text-xs" style={{ color: "var(--vscode-editorWarning-foreground)" }}>{label("The paired client can decide individual terminal approvals. Other approvals remain local. Commands run with your OS permissions.", "Сопряжённый клиент может подтверждать отдельные терминальные команды. Остальные разрешения остаются локальными. Команды выполняются с правами пользователя ОС.")}</p>}
-			<label className="flex items-center gap-2 text-sm">
-				<input type="checkbox" checked={autoConnect} disabled={locked || !autoAllowed} onChange={(event) => setAutoConnect(event.target.checked)} />
-				{label("Start the local API when this workspace opens", "Запускать локальный API при открытии проекта")}
-			</label>
-			{mode === "full" && <p className="m-0 text-xs opacity-80">{label("Full access requires a new local confirmation after restarting.", "Полный доступ после перезапуска требует нового локального подтверждения.")}</p>}
-			<div className="flex flex-wrap gap-2">
-				<VSCodeButton disabled={locked || !validPort} onClick={() => send("start", { mode, port: Number(port), autoConnect })}>{label("Enable API", "Включить API")}</VSCodeButton>
-				<VSCodeButton appearance="secondary" disabled={!state.running && !state.autoConnect} onClick={() => send("stop")}>{label("Disable API", "Выключить API")}</VSCodeButton>
-			</div>
-			<details className="border-t border-[var(--vscode-panel-border)] pt-4">
+			</details>
+			<details className="border-t border-[var(--vscode-panel-border)] pt-3">
 				<summary className="cursor-pointer text-sm">{label("Advanced connection settings", "Дополнительные настройки подключения")}</summary>
 				<div className="flex flex-col gap-2 pt-3">
-				<label className="flex flex-col gap-1 text-sm">
-					{label("Port (0 = automatic)", "Порт (0 — автоматически)")}
-					<input className={controlClass} type="number" min={0} max={65535} disabled={locked} value={port} onChange={(event) => setPort(event.target.value)} />
-				</label>
-				{state.running && <span className="text-xs opacity-80">http://127.0.0.1:{state.port}</span>}
-				<p className="m-0 text-xs opacity-80">{label("Optional manual export for external clients. Never paste tokens into a chat.", "Необязательный ручной экспорт для внешних клиентов. Не вставляйте токены в чат.")}</p>
-				<div className="flex flex-wrap gap-2">
-					<VSCodeButton appearance="secondary" disabled={!state.running} onClick={() => send("copy")}>{label("Copy connection details", "Копировать данные")}</VSCodeButton>
-					<VSCodeButton appearance="secondary" disabled={!state.running} onClick={() => send("save")}>{label("Save connection file", "Сохранить файл сопряжения")}</VSCodeButton>
-				</div>
+					<label className="flex flex-col gap-1 text-sm">
+						{label("Port (0 = automatic)", "Порт (0 — автоматически)")}
+						<input className={controlClass} type="number" min={0} max={65535} disabled={locked} value={port} onChange={(event) => setPort(event.target.value)} />
+					</label>
+					{state.running && <span className="text-xs opacity-80">http://127.0.0.1:{state.port}</span>}
+					<p className="m-0 text-xs opacity-80">{label("Optional manual export for external clients. Never paste tokens into a chat.", "Необязательный ручной экспорт для внешних клиентов. Не вставляйте токены в чат.")}</p>
+					<div className="flex flex-wrap gap-2">
+						<VSCodeButton appearance="secondary" disabled={!state.running} onClick={() => send("copy")}>{label("Copy connection details", "Копировать данные подключения")}</VSCodeButton>
+						<VSCodeButton appearance="secondary" disabled={!state.running} onClick={() => send("save")}>{label("Save connection file", "Сохранить файл подключения")}</VSCodeButton>
+					</div>
 				</div>
 			</details>
 		</div>

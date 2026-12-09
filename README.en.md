@@ -112,6 +112,8 @@ Connect servers over Model Context Protocol: `stdio`, SSE and Streamable HTTP. M
 
 ### External API (v1)
 
+> This is the separate legacy HTTP interface. The development branch also has Engine API v2 (WebSocket and MCP), with distinct authorization and discovery. See the [Engine architecture](./docs/internals/architecture/ENGINE_RUNTIME.md) (Russian). This is not a claim that v2 has been released.
+
 Skycode exposes an independent local HTTP API. Enable External Access in a trusted workspace; the API itself needs no MCP server, cloud tunnel or separate account. It is disabled by default and listens only on `127.0.0.1`.
 
 For a single local workspace folder, Skycode publishes a private JSON `{ "url": "http://127.0.0.1:PORT", "token": "..." }` at `~/.skycode/external-access/v1/<hash>.json`. `<hash>` is the lowercase hex SHA-256 of the UTF-8 absolute path (`path.resolve`, additionally `toLowerCase()` on Windows). Tokens rotate on activation. A stale receipt may remain after shutdown, so clients must check the live API. Manual export is also available. Never paste the token into chat or commit the file; restrict it to the local user. This is not isolation from other processes of that user.
@@ -154,6 +156,8 @@ npm run package
 Checks, packaging and release are described in [CONTRIBUTING.md](./CONTRIBUTING.md) and the [development guide](./docs/en/development/getting-started.md).
 
 ## Documentation
+
+[Documentation index](./docs/README.md). Developers and engineering agents should first read the [engineering policy](./docs/internals/ENGINEERING_POLICY.md), [current work](./docs/internals/CURRENT_WORK.md) and relevant [decision log](./docs/internals/DECISION_LOG.md) entries (Russian).
 
 Russian versions are in [docs/](./docs/architecture/overview.md).
 

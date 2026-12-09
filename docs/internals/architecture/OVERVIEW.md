@@ -1,5 +1,7 @@
 # Архитектура Skycode AI
 
+> Этот обзор описывает преимущественно VS Code host. Для актуального общего контура embedded/standalone, различий v1/v2 и состояния транспорта см. [ENGINE_RUNTIME.md](./ENGINE_RUNTIME.md). Состояние реализации и открытые задачи — [CURRENT_WORK.md](../CURRENT_WORK.md). Старые диаграммы ниже не являются описанием всего Engine.
+
 ## Обзор
 
 Skycode AI — это расширение VS Code (`skycode.skycode-ai`, работает в обычном VS Code 1.90+, не форк), состоящее из трёх основных частей:

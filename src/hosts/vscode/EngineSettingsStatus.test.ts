@@ -47,6 +47,11 @@ describe("Engine settings status", () => {
 		assert.equal(calls, 2)
 	})
 
+	it("does not report a stopped engine when a known endpoint is temporarily unavailable", async () => {
+		const read = createEngineSettingsStatusReader(async () => ({ running: false, granted: true, receiptPresent: true }))
+		assert.deepEqual(await read("workspace"), { available: true, embedded: true, error: true })
+	})
+
 	it("returns a safe status error rather than raw local details", async () => {
 		const read = createEngineSettingsStatusReader(async () => {
 			throw new Error("private detail")

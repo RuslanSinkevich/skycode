@@ -2,10 +2,11 @@ import { lstat, readFile } from "node:fs/promises"
 import path from "node:path"
 import { Logger } from "@/shared/services/Logger"
 import { atomicWriteFile } from "@/core/storage/atomic-write"
-import { classifyDiagnostic } from "./EngineDiagnostics"
+import { BROWSER_TRANSPORT_DIAGNOSTICS, classifyDiagnostic } from "./EngineDiagnostics"
 
 const LIMIT = 256
 const allowed = new Set([
+	...BROWSER_TRANSPORT_DIAGNOSTICS,
 	"Engine started", "Engine stopped", "Engine startup failed",
 	"Filesystem rename denied or busy (atomic write)", "TypeError: cannot read timestamp of undefined message",
 	"Ripgrep binary unavailable", "Provider authentication failed or missing credentials", "Provider rate limit",

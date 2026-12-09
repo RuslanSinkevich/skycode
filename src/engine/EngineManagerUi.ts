@@ -87,7 +87,7 @@ function safeMessage(error: unknown, fallback: string): string {
 function statusPayload(workspace: string, status: ManagedStatus) {
 	return status.running
 		? { running: true, granted: status.granted, managed: status.managed, busy: status.busy, busyReasons: status.busyReasons ?? null, host: status.host, instanceId: status.instanceId, workspace }
-		: { running: false, granted: status.granted, managed: false, busy: false, host: null, instanceId: null, workspace }
+		: { running: false, granted: status.granted, managed: false, busy: false, receiptPresent: status.receiptPresent, host: null, instanceId: null, workspace }
 }
 
 // String.raw keeps \n inside the inline script as an escape sequence instead of a real newline.
@@ -122,9 +122,20 @@ a{color:#7aa2ff}
 "use strict"
 var token = null;
 (function () {
-	var match = /(?:^|[#&])token=([a-f0-9]{64})(?:[&]|$)/.exec(window.location.hash || "")
+	var key = "skycode.manager.sessionToken"
+	var hash = window.location.hash || ""
+	var match = /(?:^|[#&])token=([a-f0-9]{64})(?:[&]|$)/.exec(hash)
 	if (match) token = match[1]
-	if (window.history && window.history.replaceState) window.history.replaceState(null, "", window.location.pathname + window.location.search)
+	try {
+		if (hash) {
+			window.sessionStorage.removeItem(key)
+			if (token) window.sessionStorage.setItem(key, token)
+		} else {
+			var saved = window.sessionStorage.getItem(key)
+			if (/^[a-f0-9]{64}$/.test(saved || "")) token = saved
+		}
+	} catch (_) { /* Storage may be disabled; current fragment can still be used. */ }
+	if (hash && window.history && window.history.replaceState) window.history.replaceState(null, "", window.location.pathname + window.location.search)
 })()
 var lastStatus = null;
 var busyAction = null;
@@ -138,7 +149,7 @@ function say(text, kind) {
 function updateButtons() {
 	var busy = busyAction !== null
 	var status = lastStatus || {}
-	el("start").disabled = busy || status.granted !== true || status.running === true
+	el("start").disabled = busy || status.granted !== true || status.running === true || status.receiptPresent === true
 	el("stop").disabled = busy || status.running !== true || status.managed !== true || status.busy === true
 	el("open").disabled = busy || status.running !== true || status.managed !== true
 	el("refresh").disabled = busy
@@ -163,7 +174,7 @@ function statusLabel(status) {
 }
 function render() {
 	var status = lastStatus || {}
-	el("status").textContent = status.running ? statusLabel(status) : "остановлен"
+	el("status").textContent = status.running ? statusLabel(status) : status.receiptPresent === true || !lastStatus ? "состояние недоступно" : "остановлен"
 	el("workspace").textContent = status.workspace || "—"
 	el("host").textContent = status.host || "—"
 	el("instance").textContent = status.instanceId || "—"
@@ -188,10 +199,13 @@ function refresh() {
 	return loadStatus().then(function (body) {
 		// A failed start/stop keeps its message instead of being overwritten by "Готово."
 		if (keptError !== null) say(keptError, "error")
+		else if (body.receiptPresent === true && !body.running) say("Ядро не отвечает. Обновите состояние; не запускайте второй экземпляр вслепую.", "error")
 		else if (body.running === true || body.granted === true) say("Готово.")
 		keptError = null
 	}).catch(function (error) {
 		keptError = null
+		lastStatus = null
+		render()
 		say(error.message, "error")
 	}).then(function () {
 		busyAction = null

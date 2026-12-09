@@ -38,7 +38,10 @@ export function createEngineSettingsStatusReader(read = managedEngineStatus) {
 			promise: Promise.resolve()
 				.then(() => read(workspace))
 				.then(
-					(status) => ({ available: true, embedded: true as const, standalone: publicStatus(status) }),
+					(status) =>
+						!status.running && status.receiptPresent
+							? { available: true, embedded: true as const, error: true }
+							: { available: true, embedded: true as const, standalone: publicStatus(status) },
 					() => ({ available: true, embedded: true as const, error: true }),
 				),
 		}

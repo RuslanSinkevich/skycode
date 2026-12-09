@@ -5,6 +5,7 @@ import { readFile, realpath, stat } from "node:fs/promises"
 import type { Duplex } from "node:stream"
 import path from "node:path"
 import type { Controller } from "@/core/controller"
+import { Logger } from "@/shared/services/Logger"
 import { EngineRpcConnection } from "./EngineRpcConnection"
 import { captureEngineDiagnostics } from "./EngineDiagnostics"
 import { dispatchAgentRequest } from "./AgentRpcConnection"
@@ -160,9 +161,21 @@ export async function startEngineServer(options: EngineServerOptions) {
 			return
 		}
 		wss.handleUpgrade(request, socket, head, (ws) => {
+			// Record only fixed, non-sensitive browser transport causes. A peer-supplied
+			// close reason can contain arbitrary text and must never enter diagnostics.
+			let closeRecorded = false
+			const report = (category: string) => {
+				if (isAgent || closeRecorded) return
+				closeRecorded = true
+				Logger.warn(category)
+			}
+			const closeSocket = (code: number, reason: string, category: string) => {
+				report(category)
+				ws.close(code, reason)
+			}
 			const send = (message: unknown) => {
 				if (ws.readyState !== 1) return
-				if (ws.bufferedAmount > MAX_PAYLOAD * 2) { ws.close(1008, "Slow client"); return }
+				if (ws.bufferedAmount > MAX_PAYLOAD * 2) { closeSocket(1008, "Slow client", "Browser WebSocket: server rejected slow client"); return }
 				ws.send(JSON.stringify(message))
 			}
 			const connection = isAgent && agents ? {
@@ -174,14 +187,25 @@ export async function startEngineServer(options: EngineServerOptions) {
 			clients.set(ws, connection)
 			if (!isAgent) ownerClients.add(ws)
 			const cleanup = () => { connection.close(); clients.delete(ws); ownerClients.delete(ws) }
-			ws.on("close", cleanup)
-			ws.on("error", () => { cleanup(); ws.terminate() })
+			ws.on("close", (code: number) => {
+				if (!closed && code !== 1000 && code !== 1001) {
+					report(code === 1006 ? "Browser WebSocket: abnormal closure" :
+						[1002, 1003, 1007, 1008, 1009, 1010].includes(code) ? "Browser WebSocket: peer protocol closure" :
+						"Browser WebSocket: other closure")
+				}
+				cleanup()
+			})
+			ws.on("error", (error: NodeJS.ErrnoException) => {
+				report(error.code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH" ? "Browser WebSocket: inbound payload too large" : "Browser WebSocket: socket error")
+				cleanup()
+				ws.terminate()
+			})
 			ws.on("message", (raw: Buffer, binary: boolean) => {
-				if (shutdownRequested) { ws.close(1001, "Engine stopping"); return }
-				if (binary) { ws.close(1003, "Text frames only"); return }
+				if (shutdownRequested) { closeSocket(1001, "Engine stopping", "Browser WebSocket: server shutting down"); return }
+				if (binary) { closeSocket(1003, "Text frames only", "Browser WebSocket: server rejected binary frame"); return }
 				try {
-					void connection.receive(JSON.parse(raw.toString("utf8"))).catch(() => ws.close(1011, "RPC failed"))
-				} catch { ws.close(1007, "Invalid JSON") }
+					void connection.receive(JSON.parse(raw.toString("utf8"))).catch(() => closeSocket(1011, "RPC failed", "Browser WebSocket: server RPC failed"))
+				} catch { closeSocket(1007, "Invalid JSON", "Browser WebSocket: server rejected invalid JSON") }
 			})
 		})
 	})

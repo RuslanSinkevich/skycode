@@ -8,6 +8,7 @@ import type { ExtensionMessage } from "@/shared/ExtensionMessage"
 import { Logger } from "@/shared/services/Logger"
 import { WebviewMessage } from "@/shared/WebviewMessage"
 import { createEngineSettingsStatusReader } from "./EngineSettingsStatus"
+import { localUiUrl, managedEngineStatus, stopManagedEngine } from "@/engine/EngineManager"
 
 /**
  * Allowlist of `skycode.indexing.*` keys the webview can modify.
@@ -259,6 +260,30 @@ export class VscodeWebviewProvider extends WebviewProvider<vscode.ExtensionConte
 						case "save":
 							await vscode.commands.executeCommand("skycode.externalAccess.save")
 							break
+						case "standalone-open": {
+							const workspace = this.localEngineWorkspace()
+							if (!workspace) return
+							const url = await localUiUrl(workspace)
+							if (workspace === this.localEngineWorkspace()) await vscode.env.openExternal(vscode.Uri.parse(url))
+							break
+						}
+						case "standalone-stop": {
+							const workspace = this.localEngineWorkspace()
+							if (!workspace) return
+							const before = await managedEngineStatus(workspace)
+							if (!before.running || !before.managed || before.busy) break
+							const choice = await vscode.window.showWarningMessage(
+								"Stop the standalone Skycode Engine?",
+								{ modal: true },
+								"Stop",
+							)
+							if (choice !== "Stop" || workspace !== this.localEngineWorkspace()) break
+							const current = await managedEngineStatus(workspace)
+							if (!current.running || current.instanceId !== before.instanceId || current.busy || !current.managed)
+								break
+							await stopManagedEngine(workspace)
+							break
+						}
 						case "status":
 							break
 						default:

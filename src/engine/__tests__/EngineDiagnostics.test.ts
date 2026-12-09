@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "mocha"
-import { classifyDiagnostic, diagnosticMessages, lastReportedContextUsage, sanitizeDiagnosticText } from "../EngineDiagnostics"
+import { BROWSER_TRANSPORT_DIAGNOSTICS, classifyDiagnostic, diagnosticMessages, lastReportedContextUsage, sanitizeDiagnosticText } from "../EngineDiagnostics"
 
 describe("Engine diagnostics", () => {
 	it("reports numeric last-request usage, not the next request or raw prompt", () => {
@@ -16,6 +16,10 @@ describe("Engine diagnostics", () => {
 		assert.equal(lastReportedContextUsage([valid], { ...limits, contextWindow: 0 }), undefined)
 		assert.equal(lastReportedContextUsage([{ ...valid, partial: true }], limits), undefined)
 		assert.equal(lastReportedContextUsage([{ ...valid, text: "invalid JSON" }], limits), undefined)
+	})
+	it("preserves fixed browser transport categories without exporting peer-supplied details", () => {
+		for (const category of BROWSER_TRANSPORT_DIAGNOSTICS) assert.equal(classifyDiagnostic(category), category)
+		assert.equal(classifyDiagnostic("Browser WebSocket: abnormal closure private peer text"), "Other error (raw details withheld)")
 	})
 	it("classifies provider errors without returning raw input", () => {
 		assert.equal(classifyDiagnostic("401 unauthorized example"), "Provider authentication failed or missing credentials")

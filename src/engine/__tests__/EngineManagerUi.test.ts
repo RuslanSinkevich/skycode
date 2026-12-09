@@ -87,7 +87,7 @@ interface RunResult {
 }
 
 // Runs the real inline script in a node:vm sandbox with a minimal fake DOM/window/fetch. No browser, no network.
-function runInlineScript(html: string, token: string, fetchImpl: (path: string, init: unknown) => Promise<unknown>): RunResult {
+function runInlineScript(html: string, token: string | undefined, fetchImpl: (path: string, init: unknown) => Promise<unknown>, storage = new Map<string, string>()): RunResult {
 	const elements = new Map<string, FakeElement>()
 	const fetchCalls: RunResult["fetchCalls"] = []
 	const replaceStateArgs: unknown[] = []
@@ -101,7 +101,8 @@ function runInlineScript(html: string, token: string, fetchImpl: (path: string, 
 		createTextNode: (text: string) => ({ text }),
 	}
 	const window = {
-		location: { hash: `#token=${token}`, pathname: "/", search: "" },
+		location: { hash: token === undefined ? "" : `#token=${token}`, pathname: "/", search: "" },
+		sessionStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
 		history: { replaceState: (...args: unknown[]) => { replaceStateArgs.push(args) } },
 	}
 	const fetch = (path: string, init: { headers?: Record<string, string> }) => {
@@ -162,6 +163,46 @@ describe("Skycode Manager UI (local panel, real HTTP, fake ops)", () => {
 		// No exception surfaced: the panel rendered a ready state.
 		assert.equal(result.elements.get("message")?.className, "")
 		assert.equal(result.elements.get("status")?.textContent, "остановлен")
+	})
+
+	it("retains only the current tab manager credential after reload and clears it for an invalid explicit URL", async () => {
+		const html = (await probe(port, { path: "/" })).text
+		const storage = new Map<string, string>()
+		const response = () => jsonResponse({ ...STOPPED, workspace: WORKSPACE })
+		await runInlineScript(html, token, response, storage).settle()
+		const reloaded = runInlineScript(html, undefined, response, storage)
+		await reloaded.settle()
+		assert.equal(reloaded.fetchCalls[0].init.headers?.Authorization, "Bearer " + token)
+		assert.equal(reloaded.replaceStateArgs.length, 0)
+		const invalid = runInlineScript(html, "invalid", response, storage)
+		await invalid.settle()
+		assert.equal(invalid.fetchCalls.length, 0)
+		assert.equal(storage.size, 0)
+	})
+
+	it("distinguishes an unavailable Engine from stopped and disables stale actions", async () => {
+		const unavailable = await startManagerUi(WORKSPACE, { ops: fakeOps([], { status: { ...STOPPED, receiptPresent: true } }) })
+		try {
+			const payload = JSON.parse((await probe(unavailable.port, { token: unavailable.token })).text)
+			assert.equal(payload.receiptPresent, true)
+			const html = (await probe(unavailable.port, { path: "/" })).text
+			const result = runInlineScript(html, unavailable.token, () => jsonResponse(payload))
+			await result.settle()
+			assert.equal(result.elements.get("status")?.textContent, "состояние недоступно")
+			assert.equal(result.elements.get("start")?.disabled, true)
+			assert.equal(result.elements.get("stop")?.disabled, true)
+			assert.equal(result.elements.get("open")?.disabled, true)
+			assert.equal(result.elements.get("message")?.className, "error")
+			let failed = false
+			const refresh = runInlineScript(html, unavailable.token, () => failed ? jsonResponse({ error: "Status unavailable" }, false, 500) : jsonResponse(RUNNING))
+			await refresh.settle()
+			assert.equal(refresh.elements.get("open")?.disabled, false)
+			failed = true
+			refresh.elements.get("refresh")?.click()
+			await refresh.settle()
+			assert.equal(refresh.elements.get("status")?.textContent, "состояние недоступно")
+			assert.equal(refresh.elements.get("open")?.disabled, true)
+		} finally { await unavailable.close() }
 	})
 
 	it("renders busy reasons from the status payload and disables stop while busy", async () => {
