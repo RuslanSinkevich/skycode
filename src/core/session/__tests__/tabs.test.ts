@@ -54,6 +54,11 @@ describe("deriveTabStatus", () => {
 })
 
 describe("deriveTabTitle", () => {
+	it("prefers the saved title over the original prompt and retains the old fallback", () => {
+		deriveTabTitle([say("task", "Please analyze the code")], "Original prompt", "Code analysis").should.equal("Code analysis")
+		deriveTabTitle([], "Original prompt", "Code analysis").should.equal("Code analysis")
+		deriveTabTitle([say("task", "Original prompt")], undefined, "").should.equal("Original prompt")
+	})
 	it("uses the first task message, single line", () => {
 		deriveTabTitle([say("task", "  fix\n  the   bug \n"), say("task", "second")], "hist").should.equal("fix the bug")
 	})

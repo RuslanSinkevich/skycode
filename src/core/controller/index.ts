@@ -46,6 +46,7 @@ import { getContextUsageLimits } from "../context/context-management/context-win
 import { type ContextBreakdownItem, estimateContextBreakdown } from "../context/context-management/contextBreakdown"
 import { Task } from "../task"
 import { ApiSlotLimiter, type Session, SessionManager } from "../session"
+import { requestTaskTabTitle } from "../session/tab-title"
 import { buildTabs, deriveTabStatus, deriveTabTitle, normalizeTabTitle, planRestoredTabs, toPersistedTabs } from "../session/tabs"
 import { appendSkycodeStealthModels } from "./models/refreshOpenRouterModels"
 import { sendStateUpdate } from "./state/subscribeToState"
@@ -322,6 +323,12 @@ export class Controller {
 			historyItem,
 			taskId,
 			apiSlotLimiter: this.apiSlotLimiter,
+			onFirstApiResponse:
+				!historyItem && task?.trim()
+					? (startedTask, signal) => {
+							void this.generateTaskTabTitle(startedTask, task, signal)
+						}
+					: undefined,
 		})
 
 		// --- SESSION SYNC: привязываем Task <-> Session двусторонне ---
@@ -1407,7 +1414,7 @@ export class Controller {
 					sessionId: session.id,
 					taskId,
 					placeholderTitle: normalizeTabTitle(session.placeholder?.title),
-					title: deriveTabTitle(messages, historyItem?.task),
+					title: deriveTabTitle(messages, historyItem?.task, historyItem?.tabTitle),
 					status: deriveTabStatus({
 						hasTask: !!task,
 						isPlaceholder: !!session.placeholder && !task,
@@ -1467,7 +1474,7 @@ export class Controller {
 			for (const tab of plan.tabs) {
 				const session = this.sessionManager.create(tab.sessionId)
 				const item = history.find((h) => h.id === tab.taskId)
-				session.setPlaceholder({ taskId: tab.taskId, title: normalizeTabTitle(item?.task) })
+				session.setPlaceholder({ taskId: tab.taskId, title: deriveTabTitle([], item?.task, item?.tabTitle) })
 			}
 			this.sessionManager.switchTo(plan.activeId)
 			const active = this.sessionManager.get(plan.activeId)
@@ -1565,11 +1572,36 @@ export class Controller {
 	For now we'll store the conversation history in memory, and if we need to store in state directly we'd need to do a manual conversion to ensure proper json stringification.
 	*/
 
+	private async generateTaskTabTitle(task: Task, prompt: string, signal: AbortSignal): Promise<void> {
+		try {
+			const config = this.stateManager.getApiConfiguration()
+			const mode = task.getMode()
+			const title = await requestTaskTabTitle(
+				prompt,
+				() => buildApiHandler({ ...config, actModeThinkingBudgetTokens: 0, planModeThinkingBudgetTokens: 0 }, mode),
+				this.apiSlotLimiter,
+				`title:${task.taskId}`,
+				signal,
+			)
+			if (!title || signal.aborted || this._disposed || this.findSessionByTaskId(task.taskId)?.task !== task) return
+			const history = this.stateManager.getGlobalStateKey("taskHistory")
+			const item = history.find((entry) => entry.id === task.taskId)
+			if (!item || item.tabTitle || item.task.trim() !== prompt.trim()) return
+			this.stateManager.setGlobalState(
+				"taskHistory",
+				history.map((entry) => (entry.id === task.taskId ? { ...entry, tabTitle: title } : entry)),
+			)
+			await this.postStateToWebview()
+		} catch {
+			// Naming is best-effort metadata; a provider failure must never fail the task.
+		}
+	}
+
 	async updateTaskHistory(item: HistoryItem): Promise<HistoryItem[]> {
 		const history = this.stateManager.getGlobalStateKey("taskHistory")
 		const existingItemIndex = history.findIndex((h) => h.id === item.id)
 		if (existingItemIndex !== -1) {
-			history[existingItemIndex] = item
+			history[existingItemIndex] = { ...item, tabTitle: item.tabTitle ?? history[existingItemIndex].tabTitle }
 		} else {
 			history.push(item)
 		}

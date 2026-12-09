@@ -153,6 +153,7 @@ type TaskParams = {
 	taskId: string
 	// [SKYCODE] Общий на контроллер лимитер параллельных запросов к модели (без него — без ограничений)
 	apiSlotLimiter?: ApiSlotLimiter
+	onFirstApiResponse?: (task: Task, signal: AbortSignal) => void
 }
 
 export class Task {
@@ -287,6 +288,7 @@ export class Task {
 	// [SKYCODE] Лимит параллельных запросов к модели: слот держим на время одного стрима.
 	private apiSlotLimiter?: ApiSlotLimiter
 	private apiSlotRelease?: () => void
+	private onFirstApiResponse?: TaskParams["onFirstApiResponse"]
 	private readonly abortController = new AbortController()
 
 	// Callbacks
@@ -341,6 +343,7 @@ export class Task {
 		this.reinitExistingTaskFromId = reinitExistingTaskFromId
 		this.cancelTask = cancelTask
 		this.apiSlotLimiter = apiSlotLimiter
+		this.onFirstApiResponse = params.onFirstApiResponse
 		this.skycodeIgnoreController = new SkycodeIgnoreController(cwd)
 		this.commandPermissionController = new CommandPermissionController()
 		// Determine terminal execution mode and create appropriate terminal manager
@@ -2151,6 +2154,12 @@ export class Task {
 				// awaiting first chunk to see if it will throw an error
 				this.taskState.isWaitingForFirstChunk = true
 				const firstChunk = await iterator.next()
+				if (!firstChunk.done && !this.abortController.signal.aborted && this.onFirstApiResponse) {
+					const callback = this.onFirstApiResponse
+					this.onFirstApiResponse = undefined
+					// The primary request already owns its slot.
+					callback(this, this.abortController.signal)
+				}
 				yield firstChunk.value
 				this.taskState.isWaitingForFirstChunk = false
 			} catch (error) {

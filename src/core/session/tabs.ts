@@ -74,7 +74,10 @@ export function normalizeTabTitle(text: string | undefined): string {
 export function deriveTabTitle(
 	messages: ReadonlyArray<Pick<SkycodeMessage, "type" | "say" | "text">>,
 	historyTaskText?: string,
+	generatedTitle?: string,
 ): string {
+	const savedTitle = cleanTitle(generatedTitle)
+	if (savedTitle) return savedTitle
 	const first = messages[0]
 	const firstText = first?.type === "say" && (first.say === "text" || first.say === "task") ? first.text : undefined
 	return cleanTitle(firstText) || cleanTitle(historyTaskText)

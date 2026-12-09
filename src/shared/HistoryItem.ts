@@ -3,6 +3,8 @@ export type HistoryItem = {
 	ulid?: string // ULID for better tracking and metrics
 	ts: number
 	task: string
+	/** Optional LLM-generated tab label; never replaces the original task prompt. */
+	tabTitle?: string
 	tokensIn: number
 	tokensOut: number
 	cacheWrites?: number
