@@ -1,0 +1,30 @@
+{
+  "name": "skycode-bridge",
+  "version": "0.1.1",
+  "description": "Local MCP adapter for Skycode AI agent tasks",
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": {
+    "skycode-bridge": "cli.mjs"
+  },
+  "files": [
+    "cli.mjs",
+    "pairing.mjs",
+    "README.md",
+    "LICENSE",
+    "server.json"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.1",
+    "ws": "8.19.0",
+    "zod": "^3.24.2"
+  },
+  "mcpName": "io.github.RuslanSinkevich/skycode-bridge",
+  "homepage": "https://www.npmjs.com/package/skycode-bridge"
+}
