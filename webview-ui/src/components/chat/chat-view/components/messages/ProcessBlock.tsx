@@ -21,6 +21,7 @@ import { useI18n } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { FileServiceClient } from "@/services/grpc-client"
 import { getIconByToolName, isLowStakesTool } from "../../utils/messageUtils"
+import { hasOpenApiRequest } from "../../utils/apiRequestActivity"
 
 // ==================== Типы ====================
 
@@ -129,34 +130,22 @@ export const ProcessBlock = memo(
 		const hasReasoning = reasoningTexts.length > 0
 		const hasTools = toolItems.length > 0
 
-		/** Reasoning phase: streaming reasoning or waiting for first reasoning token (no tools yet). */
-		const isReasoningLive = useMemo(() => {
-			if (!isLastBlock) { return false }
-			if (messages.some((m) => m.say === "reasoning" && m.partial === true)) { return true }
-			return messages.some((m) => m.say === "api_req_started") && !hasReasoning && !hasTools
-		}, [isLastBlock, messages, hasReasoning, hasTools])
+		// Only the latest request can describe current API activity. Older
+		// incomplete records must not keep the spinner alive after a retry.
+		const apiRequestOpen = useMemo(() => hasOpenApiRequest(messages), [messages])
+		const canShowLiveActivity = isLastBlock && lastModifiedMessage?.ask !== "api_req_failed"
+
+		/** Reasoning phase: streaming reasoning or waiting for first reasoning token. */
+		const isReasoningLive = canShowLiveActivity &&
+			(messages.some((m) => m.say === "reasoning" && m.partial === true) ||
+				(apiRequestOpen && !hasReasoning && !hasTools))
 
 		/** Tool / API phase: open request or a tool/command still streaming. */
-		const isExploringLive = useMemo(() => {
-			if (!isLastBlock) { return false }
-			if (toolItems.some((item) => item.isActive)) { return true }
-			for (let i = messages.length - 1; i >= 0; i--) {
-				const m = messages[i]
-				if (m.say === "api_req_started" && m.text) {
-					try {
-						const info = JSON.parse(m.text)
-						if (info.cost === undefined) { return true }
-					} catch {
-						/* skip */
-					}
-				}
-			}
-			return false
-		}, [isLastBlock, messages, toolItems])
+		const isExploringLive = canShowLiveActivity &&
+			(toolItems.some((item) => item.isActive) || apiRequestOpen)
 
-		// Между api_req_started и первым reasoning / тулом
 		const isWaitingForFirstReasoning =
-			isLastBlock && messages.some((m) => m.say === "api_req_started") && !hasReasoning && !hasTools
+			canShowLiveActivity && apiRequestOpen && !hasReasoning && !hasTools
 
 		// Ошибка API: последний блок + lastModifiedMessage = api_req_failed
 		const apiErrorMessage = useMemo(() => {
