@@ -3,6 +3,8 @@ import type { RequestContextObservation } from "./request-context-observation"
 /** Numeric-only evidence at the OpenAI-compatible adapter boundary. */
 export type StreamFinish = "stop" | "length" | "tool_calls" | "content_filter" | "function_call" | "other" | "missing"
 export type StreamObservation = {
+	/** Local correlation identifier, not a provider response ID. */
+	requestId?: string
 	finish: StreamFinish
 	chunks: number
 	rawText: number

@@ -1,6 +1,7 @@
 import { setTimeout as setTimeoutPromise } from "node:timers/promises"
 import { ApiHandler, ApiProviderInfo, buildApiHandler } from "@core/api"
 import { ApiStream } from "@core/api/transform/stream"
+import { recordLlmProtocolResult } from "@core/api/transform/llm-request-metrics"
 import { AssistantMessageContent, parseAssistantMessageV2, ToolUse } from "@core/assistant-message"
 import { ContextManager } from "@core/context/context-management/ContextManager"
 import { checkContextWindowExceededError } from "@core/context/context-management/context-error-handling"
@@ -3473,6 +3474,13 @@ export class Task {
 					}
 					await this.postStateToWebview()
 				}
+			}
+			if (streamObservation?.requestId) {
+				const request = this.taskState.apiRequestCount
+				const invalidNative = this.taskState.toolDiagnostics.snapshot().some(event =>
+					event.text.includes("stage=native-parse ") && new RegExp(`(?:^| )request=${request}(?: |$)`).test(event.text),
+				)
+				recordLlmProtocolResult(streamObservation.requestId, request, truncatedTools.length > 0, invalidNative)
 			}
 			const partialBlocks = this.taskState.assistantMessageContent.filter((block) => block.partial)
 			partialBlocks.forEach((block) => {

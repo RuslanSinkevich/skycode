@@ -13,6 +13,7 @@ import { ApiStream } from "../transform/stream"
 import { getOpenAIToolParams, ToolCallProcessor } from "../transform/tool-call-processor"
 import { ThinkTagStreamParser } from "../transform/think-tag-parser"
 import { StreamObservationCounter } from "../transform/stream-observation"
+import { LlmRequestMetrics, observeLlmFetch } from "../transform/llm-request-metrics"
 import { measureRequestContext, observeRequestUsage } from "../transform/request-context-observation"
 import {
 	isExtraSamplingRejection,
@@ -80,7 +81,7 @@ export class OpenAiHandler implements ApiHandler {
 							),
 							apiVersion: this.options.azureApiVersion || azureOpenAiDefaultApiVersion,
 							defaultHeaders: this.options.openAiHeaders,
-							fetch,
+							fetch: observeLlmFetch(fetch),
 						})
 					} else {
 						this.client = new AzureOpenAI({
@@ -88,7 +89,7 @@ export class OpenAiHandler implements ApiHandler {
 							apiKey: this.options.openAiApiKey,
 							apiVersion: this.options.azureApiVersion || azureOpenAiDefaultApiVersion,
 							defaultHeaders: this.options.openAiHeaders,
-							fetch,
+							fetch: observeLlmFetch(fetch),
 						})
 					}
 				} else {
@@ -96,7 +97,7 @@ export class OpenAiHandler implements ApiHandler {
 						baseURL: this.options.openAiBaseUrl,
 						apiKey: this.options.openAiApiKey,
 						defaultHeaders: this.options.openAiHeaders,
-						fetch,
+						fetch: observeLlmFetch(fetch),
 					})
 				}
 			} catch (error: any) {
@@ -190,73 +191,84 @@ export class OpenAiHandler implements ApiHandler {
 			}) as OpenAI.Chat.ChatCompletionCreateParamsStreaming
 		const baseUrl = this.options.openAiBaseUrl
 		const sendExtraSampling = !!qwen && !isExtraSamplingUnsupported(baseUrl)
-		let stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>
-		try {
-			stream = await client.chat.completions.create(buildParams(sendExtraSampling))
-		} catch (error) {
-			// [SKYCODE] Шлюз не принял top_k/top_p — повторяем один раз без них и запоминаем для этого baseUrl
-			if (!sendExtraSampling || !isExtraSamplingRejection(error)) {
-				throw error
-			}
-			markExtraSamplingUnsupported(baseUrl)
-			stream = await client.chat.completions.create(buildParams(false))
-		}
-		this.currentStream = stream as any
-
-		const toolCallProcessor = new ToolCallProcessor()
-		const thinkParser = new ThinkTagStreamParser()
-		let nativeReasoningReceived = false
 		const observation = new StreamObservationCounter()
 		const contextObservation = measureRequestContext(systemPrompt, messages, openAiMessages, tools)
+		const metrics = new LlmRequestMetrics(modelId)
+		let outcome: "completed" | "error" | "interrupted" = "interrupted"
+		try {
+			let stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>
+			try {
+				stream = await metrics.run(() => client.chat.completions.create(buildParams(sendExtraSampling)))
+			} catch (error) {
+				// [SKYCODE] Шлюз не принял top_k/top_p — повторяем один раз без них и запоминаем для этого baseUrl
+				if (!sendExtraSampling || !isExtraSamplingRejection(error)) {
+					throw error
+				}
+				markExtraSamplingUnsupported(baseUrl)
+				stream = await metrics.run(() => client.chat.completions.create(buildParams(false)))
+			}
+			this.currentStream = stream as any
 
-		for await (const chunk of stream) {
-			observation.raw(chunk.choices?.[0])
-			const delta = chunk.choices?.[0]?.delta
+			const toolCallProcessor = new ToolCallProcessor()
+			const thinkParser = new ThinkTagStreamParser()
+			let nativeReasoningReceived = false
 
-			// Native reasoning_content (some LM Studio versions, cloud APIs)
-			if (delta && "reasoning_content" in delta && delta.reasoning_content) {
-				nativeReasoningReceived = true
-				observation.emitted("reasoning", typeof delta.reasoning_content === "string" ? delta.reasoning_content.length : 0)
-				yield {
-					type: "reasoning",
-					reasoning: (delta.reasoning_content as string | undefined) || "",
+			for await (const chunk of stream) {
+				observation.raw(chunk.choices?.[0])
+				const delta = chunk.choices?.[0]?.delta
+				if (delta?.content || (delta && "reasoning_content" in delta && delta.reasoning_content) || delta?.tool_calls?.length) metrics.content()
+
+				// Native reasoning_content (some LM Studio versions, cloud APIs)
+				if (delta && "reasoning_content" in delta && delta.reasoning_content) {
+					nativeReasoningReceived = true
+					observation.emitted("reasoning", typeof delta.reasoning_content === "string" ? delta.reasoning_content.length : 0)
+					yield {
+						type: "reasoning",
+						reasoning: (delta.reasoning_content as string | undefined) || "",
+					}
+				}
+
+				if (delta?.content) {
+					if (nativeReasoningReceived) {
+						observation.emitted("text", delta.content.length)
+						yield { type: "text", text: delta.content }
+					} else {
+						const { reasoning, text } = thinkParser.process(delta.content)
+						if (reasoning) { observation.emitted("reasoning", reasoning.length); yield { type: "reasoning", reasoning } }
+						if (text) { observation.emitted("text", text.length); yield { type: "text", text } }
+					}
+				}
+
+				if (delta?.tool_calls) {
+					for (const tool of toolCallProcessor.processToolCallDeltas(delta.tool_calls)) {
+						observation.emitted("toolDeltas")
+						yield tool
+					}
+				}
+
+				if (chunk.usage) {
+					observeRequestUsage(contextObservation, chunk.usage)
+					const promptTokens = chunk.usage.prompt_tokens || 0
+					const cachedTokens = chunk.usage.prompt_tokens_details?.cached_tokens ?? (chunk.usage as { prompt_cache_hit_tokens?: number }).prompt_cache_hit_tokens ?? 0
+					// @ts-expect-error-next-line
+					const cacheMissTokens = chunk.usage.prompt_cache_miss_tokens || 0
+					yield {
+						type: "usage",
+						inputTokens: Math.max(0, promptTokens - cachedTokens - cacheMissTokens),
+						outputTokens: chunk.usage.completion_tokens || 0,
+						cacheReadTokens: cachedTokens,
+						cacheWriteTokens: cacheMissTokens,
+					}
 				}
 			}
-
-			if (delta?.content) {
-				if (nativeReasoningReceived) {
-					observation.emitted("text", delta.content.length)
-					yield { type: "text", text: delta.content }
-				} else {
-					const { reasoning, text } = thinkParser.process(delta.content)
-					if (reasoning) { observation.emitted("reasoning", reasoning.length); yield { type: "reasoning", reasoning } }
-					if (text) { observation.emitted("text", text.length); yield { type: "text", text } }
-				}
-			}
-
-			if (delta?.tool_calls) {
-				for (const tool of toolCallProcessor.processToolCallDeltas(delta.tool_calls)) {
-					observation.emitted("toolDeltas")
-					yield tool
-				}
-			}
-
-			if (chunk.usage) {
-				observeRequestUsage(contextObservation, chunk.usage)
-				const promptTokens = chunk.usage.prompt_tokens || 0
-				const cachedTokens = chunk.usage.prompt_tokens_details?.cached_tokens ?? (chunk.usage as { prompt_cache_hit_tokens?: number }).prompt_cache_hit_tokens ?? 0
-				// @ts-expect-error-next-line
-				const cacheMissTokens = chunk.usage.prompt_cache_miss_tokens || 0
-				yield {
-					type: "usage",
-					inputTokens: Math.max(0, promptTokens - cachedTokens - cacheMissTokens),
-					outputTokens: chunk.usage.completion_tokens || 0,
-					cacheReadTokens: cachedTokens,
-					cacheWriteTokens: cacheMissTokens,
-				}
-			}
+			outcome = "completed"
+			yield { type: "observation", observation: { ...observation.completed(contextObservation), requestId: metrics.id } }
+		} catch (error) {
+			outcome = error instanceof Error && (error.name === "AbortError" || error.name === "APIUserAbortError") ? "interrupted" : "error"
+			throw error
+		} finally {
+			metrics.finish(outcome, observation.completed(contextObservation))
 		}
-		yield { type: "observation", observation: observation.completed(contextObservation) }
 	}
 
 	getModel(): { id: string; info: ModelInfo } {
