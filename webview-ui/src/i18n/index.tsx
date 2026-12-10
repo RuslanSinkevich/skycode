@@ -17,8 +17,23 @@ const LOCALE_TO_PREFERRED_LANGUAGE: Record<Locale, string> = {
 }
 
 const dictionaries: Record<Locale, TranslationDictionary> = {
-	ru: { ...ru, ...engine.ru },
-	en: { ...en, ...engine.en },
+	ru: {
+		...ru,
+		...engine.ru,
+		// allow-any-unicode-next-line
+		"features.showContextTrim": "Показывать операции оптимизации контекста",
+		// allow-any-unicode-next-line
+		"features.showContextTrimDescription": "Показывать освобождённые блоки и кнопку восстановления в чате. Не влияет на оптимизацию.",
+		// allow-any-unicode-next-line
+		"features.contextTrimDescription": "Устаревшие чтения файлов и выводы команд заменяются заглушками. Агент может освобождать блоки с заметками о важных находках. История сохраняется; показ операций настраивается отдельно.",
+	},
+	en: {
+		...en,
+		...engine.en,
+		"features.showContextTrim": "Show context optimization operations",
+		"features.showContextTrimDescription": "Show released blocks and Restore actions in chat. Does not affect optimization.",
+		"features.contextTrimDescription": "Old file reads and command output are replaced with stubs. The agent can release blocks with notes about important findings. History is retained; operation visibility is configured separately.",
+	},
 }
 
 interface I18nContextValue {

@@ -30,6 +30,8 @@ const en: Record<string, string> = {
 	"task.missingParam": "Tool {{tool}} is missing required parameter {{param}}. Trying to recover.",
 	"task.mistakeLimit": "The model repeatedly failed to perform an action. Review the last error, clarify the task, or try Lightweight mode in provider settings.",
 	"task.mistakeLimitYolo": "Automatic task execution stopped after {{count}} consecutive mistakes. Review the last error before retrying.",
+	"task.truncatedToolFailure": "Unfinished tool call (not executed): {{tools}}. Provider finish_reason={{finish}}, output tokens={{output}}.",
+	"task.lastDiagnostic": "Last recorded diagnostic: {{detail}}.",
 	"task.mistakeNotificationTitle": "Error",
 	"task.mistakeNotification": "Skycode is having trouble. Would you like to continue the task?",
 
@@ -137,6 +139,10 @@ const ru: Record<string, string> = {
 	"task.mistakeLimit": "Модель несколько раз не смогла выполнить действие. Проверьте последнюю ошибку, уточните задачу или попробуйте облегчённый режим в настройках провайдера.",
 	// allow-any-unicode-next-line
 	"task.mistakeLimitYolo": "Автоматическое выполнение остановлено после нескольких ошибок подряд ({{count}}). Проверьте последнюю ошибку перед повтором.",
+	// allow-any-unicode-next-line
+	"task.truncatedToolFailure": "Незавершённый вызов инструмента (не выполнен): {{tools}}. Причина завершения ответа провайдера (finish_reason)={{finish}}, выходных токенов={{output}}.",
+	// allow-any-unicode-next-line
+	"task.lastDiagnostic": "Последняя зарегистрированная диагностика: {{detail}}.",
 	// allow-any-unicode-next-line
 	"task.mistakeNotificationTitle": "Ошибка",
 	// allow-any-unicode-next-line

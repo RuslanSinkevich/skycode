@@ -2,6 +2,7 @@ import { VSCodeTextField, VSCodeCheckbox, VSCodeDropdown, VSCodeOption } from "@
 import { memo } from "react"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useI18n } from "@/i18n"
+import { setShowContextTrim, useShowContextTrim } from "@/hooks/useContextTrimVisibility"
 import Section from "../Section"
 import { updateSetting } from "../utils/settingsHandlers"
 
@@ -12,6 +13,7 @@ interface ContextSectionProps {
 const ContextSection = ({ renderSectionHeader }: ContextSectionProps) => {
 	const { t } = useI18n()
 	const { useAutoCondense, focusChainSettings, contextTrim } = useExtensionState()
+	const showContextTrim = useShowContextTrim()
 
 	return (
 		<div>
@@ -45,6 +47,13 @@ const ContextSection = ({ renderSectionHeader }: ContextSectionProps) => {
 							<VSCodeOption value="off">{t("features.contextTrim.off")}</VSCodeOption>
 						</VSCodeDropdown>
 						<p className="text-xs text-(--vscode-descriptionForeground)">{t("features.contextTrimDescription")}</p>
+					</div>
+
+					<div style={{ marginTop: 10 }}>
+						<VSCodeCheckbox checked={showContextTrim} onChange={(e: any) => setShowContextTrim(e.target.checked === true)}>
+							{t("features.showContextTrim")}
+						</VSCodeCheckbox>
+						<p className="text-xs text-(--vscode-descriptionForeground)">{t("features.showContextTrimDescription")}</p>
 					</div>
 
 					{/* Focus Chain */}

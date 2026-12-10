@@ -673,6 +673,7 @@ export class ContextManager {
 		releases: ReleaseRequest[],
 	): ReleaseResolution {
 		return resolveReleases(apiMessages, releases, {
+			excludedPaths: findRereadPaths(apiMessages, this.getTrimRecords()),
 			startIndex: deletedRange ? deletedRange[1] + 1 : 2,
 			isTouched: (messageIndex, blockIndex) => this.contextHistoryUpdates.get(messageIndex)?.[1].has(blockIndex) === true,
 		})
@@ -685,6 +686,7 @@ export class ContextManager {
 		exclude?: Set<string>,
 	): LedgerEntry[] {
 		return findLedgerEntries(apiMessages, {
+			excludedPaths: findRereadPaths(apiMessages, this.getTrimRecords()),
 			startIndex: deletedRange ? deletedRange[1] + 1 : 2,
 			isTouched: (messageIndex, blockIndex) => this.contextHistoryUpdates.get(messageIndex)?.[1].has(blockIndex) === true,
 			exclude,

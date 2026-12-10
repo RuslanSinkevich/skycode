@@ -6,6 +6,7 @@ import { normalizeApiConfiguration } from "@/components/settings/utils/providerU
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useShowNavbar } from "@/context/PlatformContext"
 import { useI18n } from "@/i18n"
+import { useShowContextTrim } from "@/hooks/useContextTrimVisibility"
 import { FileServiceClient, UiServiceClient } from "@/services/grpc-client"
 import { Navbar } from "../menu/Navbar"
 // Import utilities and hooks from the new structure
@@ -66,8 +67,9 @@ const ChatView = ({ isHidden }: ChatViewProps) => {
 	// (статистика удалённых запросов и т.п.) не должна показываться вместо текста задачи
 	const taskTurnMessage = task?.type === "say" && (task.say === "text" || task.say === "task") ? task : undefined
 
+	const showContextTrim = useShowContextTrim()
 	const selectHistory = useMemo(createChatHistorySelector, [])
-	const { modifiedMessages, visibleMessages, turns } = selectHistory(messages, !!hooksEnabled, taskTurnMessage)
+	const { modifiedMessages, visibleMessages, turns } = selectHistory(messages, !!hooksEnabled, taskTurnMessage, showContextTrim)
 
 	// Use custom hooks for state management
 	const chatState = useChatState(messages, currentSessionId)

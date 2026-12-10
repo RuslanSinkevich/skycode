@@ -266,7 +266,7 @@ function extractTaskProgress(message: Anthropic.Messages.MessageParam): string |
 /** Пути, которые перечитали вскоре после подрезки: до конца задачи правила их не трогают */
 export function findRereadPaths(messages: Anthropic.Messages.MessageParam[], records: TrimRecord[]): Set<string> {
 	const result = new Set<string>()
-	const reads = collectToolResults(messages, 0, () => false).all.filter((r) => READ_TOOLS.has(r.tool) && r.path)
+	const reads = collectToolResults(messages, 0, () => false).all.filter((r) => READ_TOOLS.has(r.tool) && r.path && !r.failed && !r.stub)
 	for (const record of records) {
 		if (!READ_TOOLS.has(record.tool) || !record.target) {
 			continue
@@ -547,7 +547,7 @@ export interface ReleaseResolution {
 export function resolveReleases(
 	messages: Anthropic.Messages.MessageParam[],
 	releases: ReleaseRequest[],
-	opts: { startIndex: number; isTouched: (messageIndex: number, blockIndex: number) => boolean },
+	opts: { startIndex: number; isTouched: (messageIndex: number, blockIndex: number) => boolean; excludedPaths?: Set<string> },
 ): ReleaseResolution {
 	const resolution: ReleaseResolution = { candidates: [], waiting: [], dropped: [] }
 	if (releases.length === 0) {
@@ -561,7 +561,13 @@ export function resolveReleases(
 	const { all, touched } = collectToolResults(messages, Math.max(opts.startIndex, 2), opts.isTouched)
 	for (const request of releases) {
 		const info = all.find((r) => r.label === request.id)
-		if (!info || touched.has(`${info.messageIndex}:${info.blockIndex}`) || EDIT_TOOLS.has(info.tool)) {
+		if (!info || info.failed || info.stub || touched.has(`${info.messageIndex}:${info.blockIndex}`) || EDIT_TOOLS.has(info.tool) || (info.path && [...(opts.excludedPaths ?? [])].some(p => samePath(p, info.path!)))) {
+			resolution.dropped.push(request)
+			continue
+		}
+		// Require a nontrivial reminder, not just a label or an empty acknowledgement.
+		const note = request.note?.trim().replace(/\s+/g, " ")
+		if (!note || note.length < 12 || /^(?:read|done|ok|not needed|прочитан[оа]?|готово|не нужно|запомнил)[.! ]*$/i.test(note)) {
 			resolution.dropped.push(request)
 			continue
 		}
@@ -570,7 +576,7 @@ export function resolveReleases(
 			continue
 		}
 		const tokensBefore = estimateTokens(info.text)
-		const replacement = releasedReplacement(info, tokensBefore, request.note)
+		const replacement = releasedReplacement(info, tokensBefore, note)
 		const tokensAfter = estimateTokens(replacement)
 		if (tokensAfter >= tokensBefore) {
 			resolution.dropped.push(request)
@@ -585,7 +591,7 @@ export function resolveReleases(
 			tokensBefore,
 			replacement,
 			tokensAfter,
-			note: request.note,
+			note,
 		})
 	}
 	return resolution
@@ -602,14 +608,15 @@ export interface LedgerEntry {
 /** Самые крупные помеченные блоки, которые модель может освободить (без последних 3 ходов и правок) */
 export function findLedgerEntries(
 	messages: Anthropic.Messages.MessageParam[],
-	opts: { startIndex: number; isTouched: (messageIndex: number, blockIndex: number) => boolean; exclude?: Set<string> },
+	opts: { startIndex: number; isTouched: (messageIndex: number, blockIndex: number) => boolean; exclude?: Set<string>; excludedPaths?: Set<string> },
 ): LedgerEntry[] {
 	const protectedFrom = messages.length - PROTECTED_TAIL_MESSAGES
 	const { all, touched } = collectToolResults(messages, Math.max(opts.startIndex, 2), opts.isTouched)
 	return all
 		.filter(
 			(r) =>
-				r.label &&
+				r.label && !r.failed && !r.stub &&
+				!(r.path && [...(opts.excludedPaths ?? [])].some(p => samePath(p, r.path!))) &&
 				r.messageIndex < protectedFrom &&
 				!touched.has(`${r.messageIndex}:${r.blockIndex}`) &&
 				!EDIT_TOOLS.has(r.tool) &&
@@ -640,6 +647,6 @@ export function formatLedger(entries: LedgerEntry[], usedTokens: number, thresho
 		"# Context",
 		`About ${Math.round((usedTokens / Math.max(thresholdTokens, 1)) * 10) * 10}% of the space before auto-compact is used. Largest blocks you can release:`,
 		...lines,
-		'To free context, add release="r12: <what to remember>; r18: <note>" to your next tool call. Release only what you no longer need.',
+		'To free context, add release="r12: <what to remember>; r18: <note>" to your next tool call. Include concrete findings or relationships to remember (at least 12 characters); generic acknowledgements are rejected. Release only what you no longer need.',
 	].join("\n")
 }

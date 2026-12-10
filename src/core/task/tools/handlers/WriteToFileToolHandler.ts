@@ -40,39 +40,9 @@ export class WriteToFileToolHandler implements IFullyManagedTool {
 		return `[${block.name} for '${block.params.path || block.params.absolutePath}']`
 	}
 
-	async handlePartialBlock(block: ToolUse, uiHelpers: StronglyTypedUIHelpers): Promise<void> {
-		const relPath = block.params.path || block.params.absolutePath
-		if (!relPath) { return }
-
-		const config = uiHelpers.getConfig()
-		const readablePath = getReadablePath(config.cwd, uiHelpers.removeClosingTag(block, "path", relPath))
-		const isInWorkspace = await isLocatedInWorkspace(relPath)
-
-		const isWrite = block.name === "write_to_file" || block.name === "new_rule"
-		const raw = isWrite ? block.params.content : block.params.diff
-		if (!raw) { return }
-
-		// Очистить незакрытые теги в partial-блоке, чтобы текст был валидным
-		const cleaned = uiHelpers.removeClosingTag(block, isWrite ? "content" : "diff", raw)
-
-		// Показываем реальное содержимое, но ограничиваем длину превью
-		const lines = cleaned.split('\n')
-		const maxLines = 800
-		const previewLines = lines.slice(0, maxLines)
-		const previewContent = previewLines.join('\n')
-
-		const toolType = isWrite ? "newFileCreated" : "editedExistingFile"
-
-		const msg: SkycodeSayTool = {
-			tool: toolType,
-			path: readablePath,
-			content: previewContent,
-			operationIsLocatedInWorkspace: isInWorkspace,
-		}
-
-		// say(partial=true) обновляет последнее partial-сообщение in-place, без removeLastPartial
-		// (removeLastPartial вызывал удаление + пересоздание → мигание)
-		await uiHelpers.say("tool", JSON.stringify(msg), undefined, undefined, block.partial)
+	async handlePartialBlock(_block: ToolUse, _uiHelpers: StronglyTypedUIHelpers): Promise<void> {
+		// File cards describe applied changes, not an unfinished model payload.
+		// execute() publishes the actual diff after the file operation succeeds.
 	}
 
 	async execute(config: TaskConfig, block: ToolUse): Promise<ToolResponse> {

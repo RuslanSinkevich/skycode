@@ -49,6 +49,7 @@ export class TaskState {
 
 	// Error tracking
 	consecutiveMistakeCount: number = 0
+	lastTruncatedToolFailure?: { request: number; detail: string }
 	didAutomaticallyRetryFailedApiRequest = false
 
 	// Retry tracking for auto-retry feature

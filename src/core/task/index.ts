@@ -816,6 +816,14 @@ export class Task {
 		}
 	}
 
+	private async discardInterruptedToolPreviews(requestIndex: number): Promise<void> {
+		const messages = this.messageStateHandler.getSkycodeMessages()
+		const kept = messages.filter((message, index) => index <= requestIndex || !message.partial || !((message.type === "say" && (message.say === "tool" || message.say === "command")) || (message.type === "ask" && (message.ask === "tool" || message.ask === "command"))))
+		if (kept.length !== messages.length) {
+			await this.messageStateHandler.overwriteSkycodeMessages(kept)
+		}
+	}
+
 	/**
 	 * Check if parallel tool calling is enabled.
 	 * Parallel tool calling is enabled if:
@@ -2725,10 +2733,18 @@ export class Task {
 				request: this.taskState.apiRequestCount,
 				mistakes: this.taskState.consecutiveMistakeCount,
 			})
+			const previousRequest = this.taskState.apiRequestCount - 1
+			const lastTruncated = this.taskState.lastTruncatedToolFailure
+			const lastDiagnostic = this.taskState.toolDiagnostics.snapshot().reverse().find(event =>
+				new RegExp(`(?:^| )request=${previousRequest}(?: |$)`).test(event.text) &&
+				/(?:stage=(?:validation|native-parse|delivery|provider) |code=(?:exception|result-error|no-tool|repeated-error|repetition-stop|truncated-xml)(?: |$))/.test(event.text),
+			)
+			const detail = lastTruncated?.request === previousRequest ? lastTruncated.detail : lastDiagnostic ? t("task.lastDiagnostic", { detail: lastDiagnostic.text.replace("[TOOL_DIAGNOSTIC] ", "") }) : ""
+			const withDetail = (message: string) => detail ? `${message}\n\n${detail}` : message
 			// In yolo mode, don't wait for user input - fail the task
 			if (this.stateManager.getGlobalSettingsKey("yoloModeToggled")) {
 				const errorMessage = t("task.mistakeLimitYolo", { count: this.taskState.consecutiveMistakeCount })
-				await this.say("error", errorMessage)
+				await this.say("error", withDetail(errorMessage))
 				// End the task loop with failure
 				return true // didEndLoop = true, signals task completion/failure
 			}
@@ -2741,7 +2757,7 @@ export class Task {
 					message: t("task.mistakeNotification"),
 				})
 			}
-			const { response, text, images, files } = await this.ask("mistake_limit_reached", t("task.mistakeLimit"))
+			const { response, text, images, files } = await this.ask("mistake_limit_reached", withDetail(t("task.mistakeLimit")))
 			if (response === "messageResponse") {
 				// Display the user's message in the chat UI
 				await this.say("user_feedback", text, images, files)
@@ -2976,6 +2992,8 @@ export class Task {
 					await this.diffViewProvider.revertChanges() // closes diff view
 				}
 
+				// Discard unexecuted tool previews even if an error message followed them.
+				await this.discardInterruptedToolPreviews(lastApiReqIndex)
 				// if last message is a partial we need to update and save it
 				const lastMessage = this.messageStateHandler.getSkycodeMessages().at(-1)
 				if (lastMessage && lastMessage.partial) {
@@ -3060,6 +3078,8 @@ export class Task {
 			this._session?.pipeline.setStage("streaming")
 			this.taskState.isStreaming = true
 			let didReceiveUsageChunk = false
+			let streamObservation: import("../api/transform/stream-observation").StreamObservation | undefined
+			const configuredMaxOutput = this.api.getModel().info.maxTokens
 
 			// [SKYCODE] Страховка от зацикливания: один и тот же кусок текста много раз подряд
 			let loopDetected = false
@@ -3068,6 +3088,7 @@ export class Task {
 				for await (const chunk of stream) {
 					switch (chunk.type) {
 						case "observation":
+							streamObservation = chunk.observation
 							this.taskState.explorationTrace.stream(this.taskState.apiRequestCount, chunk.observation)
 							continue
 						case "usage":
@@ -3430,18 +3451,27 @@ export class Task {
 				this.taskState.assistantMessageContent = kept
 				if (truncatedTools.length > 0) {
 					const names = truncatedTools.map((block) => (block.type === "tool_use" ? block.name : ""))
-					Logger.warn(`[Task] Response was cut off inside ${names.join(", ")} — not executing it`)
+					const finish = streamObservation?.finish ?? "unavailable"
+					const output = streamObservation?.context?.completionTokens ?? (didReceiveUsageChunk ? taskMetrics.outputTokens : "unavailable")
+					this.taskState.lastTruncatedToolFailure = {
+						request: this.taskState.apiRequestCount,
+						detail: t("task.truncatedToolFailure", { tools: names.join(", "), finish, output }),
+					}
+					Logger.warn(`[Task ${this.taskId}] Response was cut off inside ${names.join(", ")}; not executing; request=${this.taskState.apiRequestCount} finish_reason=${finish} outputTokens=${output} configuredMaxOutput=${configuredMaxOutput ?? "unavailable"} rawTextChars=${streamObservation?.rawText ?? "unavailable"} emittedTextChars=${streamObservation?.text ?? "unavailable"}`)
 					this.taskState.userMessageContent.push({ type: "text", text: truncatedToolNote(names) })
 				}
 				if (droppedUnfinishedTools) {
 					if (this.diffViewProvider.isEditing) {
 						await this.diffViewProvider.revertChanges()
 					}
-					// закрываем висящее «частичное» сообщение инструмента в UI
+					// Never turn an unfinished tool preview into a successful action card.
+					await this.discardInterruptedToolPreviews(lastApiReqIndex)
 					const lastUiMessage = this.messageStateHandler.getSkycodeMessages().at(-1)
 					if (lastUiMessage?.partial) {
 						lastUiMessage.partial = false
+						await this.messageStateHandler.saveSkycodeMessagesAndUpdateHistory()
 					}
+					await this.postStateToWebview()
 				}
 			}
 			const partialBlocks = this.taskState.assistantMessageContent.filter((block) => block.partial)

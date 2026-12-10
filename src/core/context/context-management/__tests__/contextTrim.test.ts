@@ -305,15 +305,29 @@ describe("contextTrim", () => {
 			msgs.push(user(labeled(4, "[read_file for 'd.ts']", big(50))))
 			const r = resolveReleases(
 				msgs,
-				[{ id: "r1", note: "a.ts прочитан" }, { id: "r2" }, { id: "r3" }, { id: "r4" }, { id: "r99" }],
+				[{ id: "r1", note: "a.ts validates form state" }, { id: "r2" }, { id: "r3", note: "npm test reported no failures" }, { id: "r4", note: "d.ts maps form fields" }, { id: "r99" }],
 				opts,
 			)
 			expect(r.candidates.map((c) => c.messageIndex > 0 && c.rule)).to.deep.equal(["released", "released"])
-			expect(r.candidates[0]).to.include({ rule: "released", note: "a.ts прочитан" })
-			expect(r.candidates[0].replacement).to.include("Your note: a.ts прочитан")
+			expect(r.candidates[0]).to.include({ rule: "released", note: "a.ts validates form state" })
+			expect(r.candidates[0].replacement).to.include("Your note: a.ts validates form state")
 			expect(r.candidates[0].replacement).to.include("r1")
 			expect(r.waiting.map((x) => x.id)).to.deep.equal(["r4"])
 			expect(r.dropped.map((x) => x.id).sort()).to.deep.equal(["r2", "r99"])
+		})
+
+		it("rejects release without a useful reminder or after a recent reread", () => {
+			const msgs = history(user(labeled(1, "[read_file for 'a.ts']", big(50))))
+			for (const note of [undefined, "", "прочитан", "not needed"]) {
+				const r = resolveReleases(msgs, [{ id: "r1", note }], opts)
+				expect(r.candidates).to.have.length(0)
+				expect(r.dropped).to.have.length(1)
+			}
+			const guarded = { ...opts, excludedPaths: new Set(["a.ts"]) }
+			const r = resolveReleases(msgs, [{ id: "r1", note: "a.ts validates form state" }], guarded)
+			expect(r.candidates).to.have.length(0)
+			expect(r.dropped).to.have.length(1)
+			expect(findLedgerEntries(msgs, guarded)).to.have.length(0)
 		})
 
 		it("список: крупные помеченные блоки без правок и хвоста, по убыванию", () => {
@@ -336,9 +350,9 @@ describe("contextTrim", () => {
 			const taskDir = require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "skycode-trim-"))
 			const cm = new ContextManager()
 			const msgs = history(user(labeled(1, "[read_file for 'a.ts']", big(50))))
-			const r = cm.resolveReleases(msgs, undefined, [{ id: "r1", note: "запомнил" }])
+			const r = cm.resolveReleases(msgs, undefined, [{ id: "r1", note: "a.ts validates form state" }])
 			await cm.applyTrimBatch(r.candidates, msgs.length, 2000, taskDir)
-			expect((cm.getTruncatedMessages(msgs, undefined)[2].content as any)[0].text).to.include("Your note: запомнил")
+			expect((cm.getTruncatedMessages(msgs, undefined)[2].content as any)[0].text).to.include("Your note: a.ts validates form state")
 			expect(cm.findLedgerEntries(msgs, undefined)).to.have.length(0)
 			expect(await cm.undoTrimBatch(2000, taskDir)).to.equal(1)
 			expect(cm.resolveReleases(msgs, undefined, [{ id: "r1" }]).dropped).to.have.length(1)

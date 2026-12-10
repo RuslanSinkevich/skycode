@@ -14,6 +14,25 @@ describe('WriteToFileToolHandler', () => {
     handler = new WriteToFileToolHandler({} as any)
   })
 
+  it('does not publish a completed edit card from a partial file payload', async () => {
+    let calls = 0
+    const ui = new Proxy({}, {
+      get() {
+        calls++
+        throw new Error('Partial file writes must not access UI helpers')
+      },
+    })
+    for (const name of ['write_to_file', 'replace_in_file', 'new_rule']) {
+      await handler.handlePartialBlock({
+        type: 'tool_use',
+        name,
+        partial: true,
+        params: { path: 'review.md', content: '- incomplete markdown', diff: '- incomplete diff' },
+      }, ui)
+    }
+    calls.should.equal(0)
+  })
+
   // ==================== computeDiffBlocks ====================
 
   describe('computeDiffBlocks', () => {
