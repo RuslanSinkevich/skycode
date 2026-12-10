@@ -13,6 +13,7 @@ import type { ApiStreamToolCallsChunk } from "./stream"
  */
 export class ToolCallProcessor {
 	private lastToolCall: { id: string; name: string }
+	private readonly callsByIndex = new Map<number, { id: string; name: string }>()
 
 	constructor() {
 		this.lastToolCall = { id: "", name: "" }
@@ -31,27 +32,37 @@ export class ToolCallProcessor {
 		}
 
 		for (const toolCallDelta of toolCallDeltas) {
+			// Chat Completions deltas are keyed by index, including interleaved calls.
+			const index = toolCallDelta.index ?? 0
+			let call = this.callsByIndex.get(index)
+			if (!call) {
+				call = { id: "", name: "" }
+				this.callsByIndex.set(index, call)
+			}
+			this.lastToolCall = call
 			// Accumulate the tool call ID if present
 			if (toolCallDelta.id) {
-				this.lastToolCall.id = toolCallDelta.id
+				call.id = toolCallDelta.id
 			}
 
 			// Accumulate the function name if present
 			if (toolCallDelta.function?.name) {
 				Logger.debug(`[ToolCallProcessor] Native Tool Called: ${toolCallDelta.function.name}`)
-				this.lastToolCall.name = toolCallDelta.function.name
+				call.name = toolCallDelta.function.name
 			}
 
 			// Only yield when we have all required fields: id, name, and arguments
-			if (this.lastToolCall.id && this.lastToolCall.name && toolCallDelta.function?.arguments) {
+			if (call.id && call.name && toolCallDelta.function?.arguments) {
 				yield {
 					type: "tool_calls",
 					tool_call: {
 						...toolCallDelta,
+						// Chat Completions uses one ID for both the call and its result.
+						call_id: call.id,
 						function: {
 							...toolCallDelta.function,
-							id: this.lastToolCall.id,
-							name: this.lastToolCall.name,
+							id: call.id,
+							name: call.name,
 						},
 					},
 				}
@@ -63,6 +74,7 @@ export class ToolCallProcessor {
 	 * Reset the internal state. Call this when starting a new message.
 	 */
 	reset(): void {
+		this.callsByIndex.clear()
 		this.lastToolCall = { id: "", name: "" }
 	}
 
