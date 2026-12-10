@@ -25,6 +25,9 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
 	const { t, locale } = useI18n()
 	const { tabs, activeTabId, taskHistory } = useExtensionState()
 	const [query, setQuery] = useState("")
+	const [deletingHistory, setDeletingHistory] = useState(false)
+	const deleteInFlight = useRef(false)
+	const hasActiveTasks = tabs.some((tab) => tab.status === "running" || tab.status === "queued" || tab.status === "awaiting")
 	const searchRef = useRef<HTMLInputElement>(null)
 
 	useEffect(() => {
@@ -78,6 +81,21 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
 		)
 	}
 
+	const deleteAllHistory = async () => {
+		if (deleteInFlight.current || hasActiveTasks || taskHistory.length === 0) return
+		deleteInFlight.current = true
+		setDeletingHistory(true)
+		try {
+			// The existing RPC displays the native VS Code confirmation before deleting anything.
+			await TaskServiceClient.deleteAllTaskHistory(EmptyRequest.create({}))
+		} catch (err) {
+			console.error("[HistoryDrawer] deleteAllTaskHistory failed:", err)
+		} finally {
+			deleteInFlight.current = false
+			setDeletingHistory(false)
+		}
+	}
+
 	const now = Date.now()
 	const isEmpty = visibleTabs.length === 0 && groups.length === 0
 
@@ -88,6 +106,16 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
 				className="flex flex-col h-full w-1/2 min-w-[260px] max-w-[420px] border-r border-(--vscode-panel-border) bg-(--vscode-sideBar-background) text-(--vscode-foreground) shadow-2xl animate-in slide-in-from-left duration-150">
 				<div className="flex items-center justify-between gap-2 pl-3.5 pr-2 pt-2.5 pb-2">
 					<span className="text-[13px] font-semibold">{t("tabs.history")}</span>
+					<div className="flex items-center gap-1">
+						<button
+							aria-label={t("historyDrawer.deleteAll")}
+							className={cn(iconButtonClass, "disabled:opacity-30 disabled:cursor-default")}
+							disabled={deletingHistory || hasActiveTasks || taskHistory.length === 0}
+							onClick={deleteAllHistory}
+							title={t(hasActiveTasks ? "historyDrawer.deleteAllBusy" : "historyDrawer.deleteAll")}
+							type="button">
+							<Trash2Icon size={14} />
+						</button>
 					<button
 						aria-label={t("historyDrawer.close")}
 						className={iconButtonClass}
@@ -96,6 +124,7 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
 						type="button">
 						<XIcon size={14} />
 					</button>
+					</div>
 				</div>
 				<div className="flex flex-col gap-1.5 px-3 pb-3 border-b border-(--vscode-panel-border)">
 					<div className="flex items-center gap-2 h-7 px-2 rounded-md border border-(--vscode-input-border,transparent) bg-(--vscode-input-background) focus-within:border-(--vscode-focusBorder)">

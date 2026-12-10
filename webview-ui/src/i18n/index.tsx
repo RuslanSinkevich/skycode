@@ -21,6 +21,12 @@ const dictionaries: Record<Locale, TranslationDictionary> = {
 		...ru,
 		...engine.ru,
 		// allow-any-unicode-next-line
+		"historyDrawer.deleteAll": "Удалить историю чатов",
+		// allow-any-unicode-next-line
+		"historyDrawer.deleteAllBusy": "Сначала завершите активные задачи",
+		// allow-any-unicode-next-line
+		"chat.pendingEditConflict": "Файл содержит неподтверждённые изменения другой задачи. Сначала примите или отклоните их.",
+		// allow-any-unicode-next-line
 		"features.showContextTrim": "Показывать операции оптимизации контекста",
 		// allow-any-unicode-next-line
 		"features.showContextTrimDescription": "Показывать освобождённые блоки и кнопку восстановления в чате. Не влияет на оптимизацию.",
@@ -30,6 +36,9 @@ const dictionaries: Record<Locale, TranslationDictionary> = {
 	en: {
 		...en,
 		...engine.en,
+		"historyDrawer.deleteAll": "Delete chat history",
+		"historyDrawer.deleteAllBusy": "Finish active tasks first",
+		"chat.pendingEditConflict": "This file has pending changes from another task. Accept or reject them first.",
 		"features.showContextTrim": "Show context optimization operations",
 		"features.showContextTrimDescription": "Show released blocks and Restore actions in chat. Does not affect optimization.",
 		"features.contextTrimDescription": "Old file reads and command output are replaced with stubs. The agent can release blocks with notes about important findings. History is retained; operation visibility is configured separately.",

@@ -77,7 +77,9 @@ const en: Record<string, string> = {
 	"commands.selectCodeToImprove": "Please select some code to improve.",
 	"commands.selectCodeToExplain": "Please select some code to explain.",
 
-	"history.deletePrompt": "What would you like to delete?",
+	"history.deletePrompt": "Delete chat history? This action cannot be undone. Which chats would you like to delete?",
+	"history.deleteBusy": "Finish active tasks before deleting chat history.",
+	"history.deletePendingChanges": "Accept or reject pending changes in the affected chats before deleting their history.",
 	"history.deleteAll": "Delete Everything",
 	"history.deleteExceptFavorites": "Delete All Except Favorites",
 	"history.noFavorites": "No favorited tasks found. Would you like to delete all tasks anyway?",
@@ -221,7 +223,11 @@ const ru: Record<string, string> = {
 	"commands.selectCodeToExplain": "Выделите код для объяснения.",
 
 	// allow-any-unicode-next-line
-	"history.deletePrompt": "Что вы хотите удалить?",
+	"history.deletePrompt": "Удалить историю чатов? Это действие нельзя отменить. Выберите, что удалить.",
+	// allow-any-unicode-next-line
+	"history.deleteBusy": "Сначала завершите активные задачи.",
+	// allow-any-unicode-next-line
+	"history.deletePendingChanges": "Сначала примите или отклоните неподтверждённые изменения в удаляемых чатах.",
 	// allow-any-unicode-next-line
 	"history.deleteAll": "Удалить всё",
 	// allow-any-unicode-next-line

@@ -1,4 +1,6 @@
 import { SkycodeMessage } from "@shared/ExtensionMessage"
+import { getPendingEditConflictFile } from "@shared/pendingEditConflict"
+import { TriangleAlertIcon } from "lucide-react"
 import { memo } from "react"
 import { useI18n } from "@/i18n"
 import { SkycodeError, SkycodeErrorType } from "../../../../src/services/error/SkycodeError"
@@ -70,6 +72,22 @@ const ErrorRow = memo(({ message, errorType, apiRequestFailedMessage, apiReqStre
 							</div>
 						</p>
 					)
+				}
+
+				// An expected ownership guard is a warning in the UI, not a failed API request.
+				if (errorType === "error") {
+					const file = getPendingEditConflictFile(message.text)
+					if (file) {
+						return (
+							<div className="flex items-start gap-2 p-2 rounded text-xs bg-quote text-foreground">
+								<TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-description" />
+								<div className="min-w-0 wrap-anywhere">
+									<code>{file}</code>
+									<div className="mt-1 text-description">{t("chat.pendingEditConflict")}</div>
+								</div>
+							</div>
+						)
+					}
 				}
 
 				// Regular error message

@@ -2,6 +2,7 @@ import { DeleteAllTaskHistoryCount } from "@shared/proto/skycode/task"
 import fs from "fs/promises"
 import path from "path"
 import { HostProvider } from "@/hosts/host-provider"
+import { getPendingChangesStorage } from "@core/diff-v2/storage/PendingChangesStorage"
 import { ShowMessageRequest, ShowMessageType } from "@/shared/proto/host/window"
 import { Logger } from "@/shared/services/Logger"
 import { t } from "@/i18n/backend-i18n"
@@ -16,12 +17,10 @@ import { Controller } from ".."
  */
 export async function deleteAllTaskHistory(controller: Controller): Promise<DeleteAllTaskHistoryCount> {
 	try {
-		// Clear current task first
-		await controller.clearTask()
-
-		// Get existing task history
-		const taskHistory = controller.stateManager.getGlobalStateKey("taskHistory")
-		const totalTasks = taskHistory.length
+		if (controller.hasActiveWork()) {
+			await HostProvider.window.showMessage({ type: ShowMessageType.WARNING, message: t("history.deleteBusy") })
+			return DeleteAllTaskHistoryCount.create({ tasksDeleted: 0 })
+		}
 
 		const userChoice = (
 			await HostProvider.window.showMessage(
@@ -36,56 +35,57 @@ export async function deleteAllTaskHistory(controller: Controller): Promise<Dele
 			)
 		).selectedOption
 
-		// Default VS Code Cancel button returns `undefined` - don't delete anything
-		if (userChoice === undefined) {
-			return DeleteAllTaskHistoryCount.create({
-				tasksDeleted: 0,
-			})
+		// No state or tabs are changed until the user explicitly confirms.
+		const deleteAll = t("history.deleteAll")
+		const deleteExceptFavorites = t("history.deleteExceptFavorites")
+		if (userChoice !== deleteAll && userChoice !== deleteExceptFavorites) {
+			return DeleteAllTaskHistoryCount.create({ tasksDeleted: 0 })
+		}
+		let preserveFavorites = userChoice === deleteExceptFavorites
+		if (preserveFavorites && !controller.stateManager.getGlobalStateKey("taskHistory").some((task) => task.isFavorited)) {
+			const answer = (
+				await HostProvider.window.showMessage({
+					type: ShowMessageType.WARNING,
+					message: t("history.noFavorites"),
+					options: { modal: true, items: [t("history.deleteAllTasks")] },
+				})
+			).selectedOption
+			if (answer !== t("history.deleteAllTasks")) {
+				return DeleteAllTaskHistoryCount.create({ tasksDeleted: 0 })
+			}
+			preserveFavorites = false
 		}
 
-		// If preserving favorites, filter out non-favorites
-		if (userChoice === t("history.deleteExceptFavorites")) {
-			const favoritedTasks = taskHistory.filter((task) => task.isFavorited === true)
+		// Re-read state after the dialog and protect work that started while it was open.
+		if (controller.hasActiveWork()) {
+			await HostProvider.window.showMessage({ type: ShowMessageType.WARNING, message: t("history.deleteBusy") })
+			return DeleteAllTaskHistoryCount.create({ tasksDeleted: 0 })
+		}
+		const taskHistory = controller.stateManager.getGlobalStateKey("taskHistory")
+		const totalTasks = taskHistory.length
+		const favoritedTasks = preserveFavorites ? taskHistory.filter((task) => task.isFavorited === true) : []
+		const preservedIds = new Set(favoritedTasks.map((task) => task.id))
+		if (
+			getPendingChangesStorage()
+				.getAll()
+				.some((change) => change.taskId && !preservedIds.has(change.taskId))
+		) {
+			await HostProvider.window.showMessage({ type: ShowMessageType.WARNING, message: t("history.deletePendingChanges") })
+			return DeleteAllTaskHistoryCount.create({ tasksDeleted: 0 })
+		}
 
-			// If there are favorited tasks, update state
-			if (favoritedTasks.length > 0) {
-				controller.stateManager.setGlobalState("taskHistory", favoritedTasks)
-
-				// Delete non-favorited task directories
-				const preserveTaskIds = favoritedTasks.map((task) => task.id)
-				await cleanupTaskFiles(preserveTaskIds)
-
-				// Update webview
-				try {
-					await controller.postStateToWebview()
-				} catch (webviewErr) {
-					Logger.error("Error posting to webview:", webviewErr)
-				}
-
-				return DeleteAllTaskHistoryCount.create({
-					tasksDeleted: totalTasks - favoritedTasks.length,
-				})
-			} else {
-				// No favorited tasks found - show warning and ask user what to do
-				const answer = (
-					await HostProvider.window.showMessage({
-						type: ShowMessageType.WARNING,
-						message: t("history.noFavorites"),
-						options: {
-							modal: true,
-							items: [t("history.deleteAllTasks")],
-						},
-					})
-				).selectedOption
-
-				// User cancelled - don't delete anything
-				if (answer === undefined) {
-					return DeleteAllTaskHistoryCount.create({
-						tasksDeleted: 0,
-					})
-				}
-				// If user chose "Delete All Tasks", fall through to the `delete everything` section below
+		// Close only tabs whose histories will be deleted; keep the empty chat and favorites.
+		for (const tab of controller.getTabs(taskHistory)) {
+			if (tab.taskId && !preservedIds.has(tab.taskId)) {
+				await controller.closeSession(tab.id)
 			}
+		}
+
+		if (preserveFavorites) {
+			controller.stateManager.setGlobalState("taskHistory", favoritedTasks)
+			await cleanupTaskFiles([...preservedIds])
+			await controller.postStateToWebview()
+			return DeleteAllTaskHistoryCount.create({ tasksDeleted: totalTasks - favoritedTasks.length })
 		}
 
 		// Delete everything (not preserving favorites)

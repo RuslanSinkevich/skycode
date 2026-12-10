@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 	newTab: vi.fn(() => Promise.resolve({})),
 	showTaskWithId: vi.fn(() => Promise.resolve({})),
 	deleteTasksWithIds: vi.fn(() => Promise.resolve({})),
+	deleteAllTaskHistory: vi.fn(() => Promise.resolve({ tasksDeleted: 0 })),
 	state: {
 		tabs: [] as TabInfo[],
 		activeTabId: undefined as string | undefined,
@@ -24,6 +25,7 @@ vi.mock("@/services/grpc-client", () => ({
 		newTab: mocks.newTab,
 		showTaskWithId: mocks.showTaskWithId,
 		deleteTasksWithIds: mocks.deleteTasksWithIds,
+		deleteAllTaskHistory: mocks.deleteAllTaskHistory,
 	},
 }))
 
@@ -108,6 +110,30 @@ describe("HistoryDrawer", () => {
 		expect(mocks.deleteTasksWithIds).toHaveBeenCalledWith(expect.objectContaining({ value: ["t2"] }))
 		expect(mocks.showTaskWithId).not.toHaveBeenCalled()
 		expect((buttons[1] as HTMLButtonElement).disabled).toBe(true)
+	})
+
+	it("uses the native confirmation RPC for all history regardless of search", () => {
+		mocks.state.tabs = [{ id: "s1", taskId: "", title: "", status: "idle", ts: 1 }]
+		render(<HistoryDrawer onClose={vi.fn()} open />)
+		fireEvent.change(screen.getByPlaceholderText("Search chats"), { target: { value: "fav" } })
+		fireEvent.click(screen.getByRole("button", { name: "Delete chat history" }))
+		expect(mocks.deleteAllTaskHistory).toHaveBeenCalledTimes(1)
+		expect(mocks.deleteTasksWithIds).not.toHaveBeenCalled()
+	})
+
+	it("disables bulk deletion during active work", () => {
+		render(<HistoryDrawer onClose={vi.fn()} open />)
+		const button = screen.getByRole("button", { name: "Delete chat history" }) as HTMLButtonElement
+		expect(button.disabled).toBe(true)
+		fireEvent.click(button)
+		expect(mocks.deleteAllTaskHistory).not.toHaveBeenCalled()
+	})
+
+	it("disables bulk deletion when history is empty", () => {
+		mocks.state.tabs = []
+		mocks.state.taskHistory = []
+		render(<HistoryDrawer onClose={vi.fn()} open />)
+		expect((screen.getByRole("button", { name: "Delete chat history" }) as HTMLButtonElement).disabled).toBe(true)
 	})
 
 	it("closes on Escape and on backdrop click", () => {
